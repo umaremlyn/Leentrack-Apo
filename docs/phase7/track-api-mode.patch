@@ -1,7 +1,7 @@
 From 9ce661e6cbfdf4b85ed1c5791caed58419d0ab6d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 11 Nov 2026 15:01:07 +0000
-Subject: [PATCH 1/3] feat(api-mode): optional LeenTrack PHP API backend behind
+Subject: [PATCH 1/4] feat(api-mode): optional LeenTrack PHP API backend behind
  NEXT_PUBLIC_API_BASE_URL (inventory slice)
 
 Build-time switch (lib/api/mode.ts): with NEXT_PUBLIC_API_BASE_URL unset the app is exactly the existing Supabase app
@@ -1507,7 +1507,7 @@ index bc20cf5..5145fd2 100644
 From fb5d20f866b1ccbfdf28acdc7e37dc04d6798856 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 11 Nov 2026 15:04:19 +0000
-Subject: [PATCH 2/3] fix(api-mode): cross-tab lock around refresh/resume
+Subject: [PATCH 2/4] fix(api-mode): cross-tab lock around refresh/resume
 
 The API revokes a session whose rotated refresh token is used twice, so two tabs refreshing at the same moment could sign the
 person out. Refresh and resume now run under a Web Locks lock and read the refresh token inside it.
@@ -1675,7 +1675,7 @@ index 5145fd2..f972e25 100644
 From db16e2bb330ef4ddcb45aaacea18c09562c392a5 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 16 Nov 2026 11:27:40 +0000
-Subject: [PATCH 3/3] feat(api-mode): categories and customers (+ loyalty
+Subject: [PATCH 3/4] feat(api-mode): categories and customers (+ loyalty
  settings hook) on the PHP API
 
 lib/data/categories.ts and lib/data/customers.ts hold the original Supabase queries (legacy) and the API implementations;
@@ -2216,6 +2216,413 @@ index 0000000..00b8030
 +    supabase.from("loyalty_ledger").select("id, kind, points, balance_after, note, created_at").eq("customer_id", customerId).order("seq", { ascending: false }).limit(20),
 +  ])
 +  return { sales: sales || [], ledger: ledger || [] }
++}
+-- 
+2.43.0
+
+
+From d808a0d3a7d86dd0568bd18d6c865f1db6f2440f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 16 Nov 2026 14:29:03 +0000
+Subject: [PATCH 4/4] feat(api-mode): point of sale on the PHP API
+ (server-priced sales, retry-safe, price-change guard)
+
+- lib/data/pos.ts: products/categories/customers for the till; completeSale sends items, discount INPUTS, tender and the quoted
+  total (expected_total); one operation id per identical sale so a retry after a lost answer cannot record two
+- payment modal API branch (legacy path untouched): server numbers go on the receipt; price_changed refreshes products
+- customer quick-add, receipt branding hook and outlet default use the API; offline sync of the old IndexedDB queue is skipped in API mode
+- fix: addToCart mutated the cart item inside a state updater (double-applied under React strict mode in development)
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AfTmFoA3hZx1abuSoduadP
+---
+ app/pos/page.tsx                   |  28 ++++++--
+ components/pos/customer-select.tsx |   9 +++
+ components/pos/payment-modal.tsx   |  62 ++++++++++++++++
+ hooks/use-business-branding.ts     |  22 ++++++
+ lib/api/mode.ts                    |   2 +-
+ lib/data/pos.ts                    | 110 +++++++++++++++++++++++++++++
+ 6 files changed, 227 insertions(+), 6 deletions(-)
+ create mode 100644 lib/data/pos.ts
+
+diff --git a/app/pos/page.tsx b/app/pos/page.tsx
+index 72c6a0c..d6109f9 100644
+--- a/app/pos/page.tsx
++++ b/app/pos/page.tsx
+@@ -15,6 +15,8 @@ import { checkoutDiscounts } from "@/lib/loyalty/math"
+ import { Loader2, ShoppingCart, X, Scissors, Box, Sparkles } from "lucide-react"
+ import { toast } from "@/components/ui/use-toast"
+ import { offlineDb } from "@/lib/offline-db"
++import { isApiMode } from "@/lib/api"
++import { posCategories, posProducts, posCustomers } from "@/lib/data/pos"
+ import { useOnlineStatus } from "@/hooks/use-online-status"
+ import { ProtectedRoute } from "@/components/protected-route"
+ import { formatCurrency as fmtCurrency } from "@/lib/utils/currency"
+@@ -80,7 +82,7 @@ function POSPageContent() {
+   }, [user, business?.id])
+ 
+   useEffect(() => {
+-    if (online && user && business?.id) {
++    if (online && user && business?.id && !isApiMode()) {
+       syncOfflineSales()
+     }
+   }, [online]) // eslint-disable-line react-hooks/exhaustive-deps
+@@ -88,6 +90,10 @@ function POSPageContent() {
+   const fetchCategories = async () => {
+     if (!business?.id) return
+     try {
++      if (isApiMode()) {
++        setCategories([{ id: "all", name: "All Products" }, ...(await posCategories(business.id))])
++        return
++      }
+       const { data, error } = await supabase
+         .from("categories")
+         .select("*")
+@@ -103,6 +109,11 @@ function POSPageContent() {
+   const fetchProducts = async () => {
+     if (!business?.id) return
+     try {
++      if (isApiMode()) {
++        setProducts(await posProducts(business.id))
++        setLoading(false)
++        return
++      }
+       const { data, error } = await supabase
+         .from("products")
+         .select("*, categories (name)")
+@@ -121,6 +132,10 @@ function POSPageContent() {
+   const fetchCustomers = async () => {
+     if (!business?.id) return
+     try {
++      if (isApiMode()) {
++        setCustomers((await posCustomers(business.id)) as any)
++        return
++      }
+       // group + points are optional extras: if they cannot be read, fall back to the basic list so selling never stops
+       let { data, error } = await supabase
+         .from("customers")
+@@ -154,10 +169,10 @@ function POSPageContent() {
+           }, 0)
+           return prevItems
+         }
++        // immutable update: mutating the item here is applied twice when React runs this updater twice (dev strict mode)
+         const updatedItems = [...prevItems]
+-        updatedItems[existingItemIndex].quantity += 1
+-        updatedItems[existingItemIndex].total =
+-          updatedItems[existingItemIndex].quantity * updatedItems[existingItemIndex].price
++        const prevItem = prevItems[existingItemIndex]
++        updatedItems[existingItemIndex] = { ...prevItem, quantity: prevItem.quantity + 1, total: (prevItem.quantity + 1) * prevItem.price }
+         if (typeof window !== "undefined" && window.innerWidth >= 768) {   // phones: the Cart bar already shows the change
+           setTimeout(() => {
+             toast({ title: "Quantity updated", description: `${product.name} (${updatedItems[existingItemIndex].quantity}x)` })
+@@ -539,7 +554,10 @@ function POSPageContent() {
+         total={total}
+         customer={selectedCustomer}
+         pointsUsed={calc.pointsUsed}
+-        onSuccess={() => { clearCart(); fetchCustomers() }}
++        manualDiscount={calc.manual}
++        applyGroup={groupOn}
++        onPricesChanged={() => { fetchProducts() }}
++        onSuccess={() => { clearCart(); fetchCustomers(); fetchProducts() }}
+       />
+     </>
+   )
+diff --git a/components/pos/customer-select.tsx b/components/pos/customer-select.tsx
+index 18709e4..9836756 100644
+--- a/components/pos/customer-select.tsx
++++ b/components/pos/customer-select.tsx
+@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
+ import { Label } from "@/components/ui/label"
+ import { Input } from "@/components/ui/input"
+ import { supabase } from "@/lib/supabase"
++import { isApiMode } from "@/lib/api"
++import { posCreateCustomer } from "@/lib/data/pos"
+ import { useAuth } from "@/contexts/auth-context"
+ import { useBusiness } from "@/contexts/business-context"
+ 
+@@ -40,6 +42,13 @@ export function CustomerSelect({ customers, selectedCustomer, onSelectCustomer }
+     setIsSubmitting(true)
+ 
+     try {
++      if (isApiMode()) {
++        const created = await posCreateCustomer({ name: newCustomer.name.trim(), email: newCustomer.email.trim() || null, phone: newCustomer.phone.trim() || null })
++        onSelectCustomer(created as any)
++        setIsAddCustomerOpen(false)
++        setNewCustomer({ name: "", email: "", phone: "" })
++        return
++      }
+       const { data, error } = await supabase
+         .from("customers")
+         .insert([{
+diff --git a/components/pos/payment-modal.tsx b/components/pos/payment-modal.tsx
+index 6ca4fdc..221238a 100644
+--- a/components/pos/payment-modal.tsx
++++ b/components/pos/payment-modal.tsx
+@@ -23,6 +23,8 @@ import { DocumentView } from "@/components/documents/document-view"
+ import { useBusinessBranding } from "@/hooks/use-business-branding"
+ import { documentFromSale, localCurrency } from "@/lib/documents/build"
+ import { Loader2, AlertCircle, UserCheck } from "lucide-react"
++import { isApiMode } from "@/lib/api"
++import { completeSale, customerPoints, PriceChangedError } from "@/lib/data/pos"
+ 
+ interface PaymentModalProps {
+   isOpen: boolean
+@@ -34,6 +36,9 @@ interface PaymentModalProps {
+   total: number
+   customer: Customer | null
+   pointsUsed?: number          // loyalty points the customer is spending on this sale (already inside `discount`)
++  manualDiscount?: number      // API mode: only the cashier's typed discount (group and points discounts are applied by the server)
++  applyGroup?: boolean         // API mode: whether the customer's group discount applies to this sale
++  onPricesChanged?: () => void // API mode: the server's prices differ from the quote: reload the products
+   onSuccess: () => void
+ }
+ 
+@@ -49,6 +54,9 @@ export function PaymentModal({
+   total,
+   customer,
+   pointsUsed = 0,
++  manualDiscount = 0,
++  applyGroup = true,
++  onPricesChanged,
+   onSuccess,
+ }: PaymentModalProps) {
+   const { user } = useAuth()
+@@ -123,6 +131,60 @@ export function PaymentModal({
+     setLoading(true)
+     setError("")
+ 
++    if (isApiMode()) {
++      // The server prices the sale. We send what the cashier did and the total the customer was quoted.
++      try {
++        const amount = isCredit ? creditAmountNowNum : parseFloat(amountPaid)
++        const spending = pointsUsed > 0 && Boolean(customer?.id)
++        const sale = await completeSale({
++          businessId: business?.id as string,
++          customerId: customer?.id ?? null,
++          items: cartItems.map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
++          manualDiscount,
++          applyGroup,
++          pointsRedeemed: spending ? pointsUsed : 0,
++          credit: isCredit,
++          method: paymentMethod,
++          amount,
++          expectedTotal: total,
++          notes: notes.trim() || null,
++        })
++        const balance = Number(sale.balance_due ?? 0)
++        setSaleData({
++          id: sale.id,
++          sale_number: sale.receipt_number,
++          date: sale.created_at,
++          customer,
++          items: cartItems,
++          subtotal: Number(sale.subtotal),
++          discount: Number(sale.discount_amount),
++          tax: Number(sale.tax_amount),
++          total: Number(sale.total_amount),
++          payment_method: isCredit ? "Credit Sale" : paymentMethod,
++          amount_paid: Number(sale.amount_paid),
++          balance_due: isCredit ? balance : 0,
++          change: isCredit ? 0 : Math.max(0, Number(sale.change_amount ?? 0)),
++          is_credit: isCredit && balance > 0,
++          business_name: business?.name ?? null,
++        })
++        setSaleComplete(true)
++        if (customer?.id) {
++          const after = await customerPoints(customer.id)
++          const before = Number(customer.loyalty_points ?? 0) || 0
++          if (after !== null) {
++            const earned = after - before + (spending ? pointsUsed : 0)
++            if (earned > 0 || spending) setPointsNote({ earned: Math.max(0, earned), used: spending ? pointsUsed : 0, balance: after })
++          }
++        }
++      } catch (err: any) {
++        if (err instanceof PriceChangedError) onPricesChanged?.()
++        setError(err?.message || "Failed to complete sale. Please try again.")
++      } finally {
++        setLoading(false)
++      }
++      return
++    }
++
+     try {
+       const saleNumber = `SALE-${Date.now()}-${Math.floor(Math.random() * 9000) + 1000}`
+ 
+diff --git a/hooks/use-business-branding.ts b/hooks/use-business-branding.ts
+index eea6c43..e4f50ed 100644
+--- a/hooks/use-business-branding.ts
++++ b/hooks/use-business-branding.ts
+@@ -1,6 +1,7 @@
+ "use client"
+ import { useCallback, useEffect, useState } from "react"
+ import { supabase } from "@/lib/supabase"
++import { api, isApiMode } from "@/lib/api"
+ import type { BrandingRow } from "@/lib/documents/build"
+ 
+ export interface Branding extends BrandingRow { business_id?: string }
+@@ -18,6 +19,19 @@ export function useBusinessBranding(businessId: string | undefined | null) {
+     const hit = cache.get(businessId)
+     if (hit && !force) { setBranding(hit.value); setAvailable(hit.available); setLoading(false); return }
+     setLoading(true)
++    if (isApiMode()) {
++      try {
++        const r = await api().get<any>(`/businesses/${businessId}/branding`)
++        const value = { business_id: businessId, ...r.data } as Branding
++        cache.set(businessId, { value, available: true })
++        setBranding(value); setAvailable(true)
++      } catch {
++        cache.set(businessId, { value: null, available: false })
++        setBranding(null); setAvailable(false) // never break a sale because of receipt branding
++      }
++      setLoading(false)
++      return
++    }
+     const { data, error } = await supabase
+       .from("business_branding")
+       .select("business_id, logo_data, phone, email, address, payment_details, footer_note")
+@@ -34,6 +48,14 @@ export function useBusinessBranding(businessId: string | undefined | null) {
+ 
+   const save = useCallback(async (values: Omit<Branding, "business_id">) => {
+     if (!businessId) return { error: new Error("No business") }
++    if (isApiMode()) {
++      try {
++        await api().put(`/businesses/${businessId}/branding`, values)
++        const next = { business_id: businessId, ...values } as Branding
++        cache.set(businessId, { value: next, available: true }); setBranding(next); setAvailable(true)
++        return { error: null }
++      } catch (e) { return { error: e as Error } }
++    }
+     const row = { business_id: businessId, ...values }
+     const { error } = await supabase.from("business_branding").upsert(row, { onConflict: "business_id" })
+     if (!error) { cache.set(businessId, { value: { business_id: businessId, ...values }, available: true }); setBranding({ business_id: businessId, ...values }); setAvailable(true) }
+diff --git a/lib/api/mode.ts b/lib/api/mode.ts
+index 1284004..d8e2841 100644
+--- a/lib/api/mode.ts
++++ b/lib/api/mode.ts
+@@ -14,7 +14,7 @@ export function isApiMode(): boolean {
+  * Screens that have been moved onto the API. In API mode every other protected screen shows a notice instead of silently calling a
+  * backend that does not exist for it. Grow this list as pages move (docs/16 in the rebuild repository tracks the order).
+  */
+-export const MIGRATED_ROUTES: readonly string[] = ["/inventory", "/categories", "/customers"]
++export const MIGRATED_ROUTES: readonly string[] = ["/inventory", "/categories", "/customers", "/pos"]
+ 
+ export function isRouteMigrated(pathname: string | null | undefined): boolean {
+   if (!pathname) return false
+diff --git a/lib/data/pos.ts b/lib/data/pos.ts
+new file mode 100644
+index 0000000..a98f8b3
+--- /dev/null
++++ b/lib/data/pos.ts
+@@ -0,0 +1,110 @@
++/**
++ * Point-of-sale data access. legacy = the original Supabase queries and database function, unchanged (they stay in the page/modal);
++ * api = the LeenTrack PHP API, where the SERVER prices the sale. The browser sends what the cashier did (items, quantities,
++ * discount inputs, what was tendered) plus the total the customer was quoted (`expected_total`); it never sends prices or totals as facts.
++ */
++import { api, ApiError, fetchAll, newOperationId } from "@/lib/api"
++import { listProducts as listProductsApi, listCategories as listCategoriesApi, type Product } from "@/lib/data/products"
++import { listCustomers, toLegacyCustomer, type CustomerRow } from "@/lib/data/customers"
++
++export interface PosSaleInput {
++  businessId: string
++  customerId: string | null
++  items: { product_id: string; quantity: number }[]
++  manualDiscount: number        // money the cashier typed (NOT including group or points discounts)
++  applyGroup: boolean
++  pointsRedeemed: number
++  credit: boolean
++  method: string                // cash | card | transfer
++  amount: number                // tendered (full) or paid now (credit)
++  expectedTotal: number         // what the customer was quoted
++  notes: string | null
++}
++
++export class PriceChangedError extends Error {
++  constructor(message: string, readonly actualTotal: number | null) { super(message) }
++}
++
++let outletCache: { business: string; id: string } | null = null
++
++/** The outlet the till sells from: the business's default (main) outlet. */
++export async function defaultOutletId(businessId: string): Promise<string> {
++  if (outletCache?.business === businessId) return outletCache.id
++  const rows = await fetchAll<any>(api(), "/locations")
++  const main = rows.find((l) => l.is_default) ?? rows[0]
++  if (!main) throw new Error("This business has no outlet yet.")
++  outletCache = { business: businessId, id: main.id }
++  return main.id
++}
++
++export async function posCategories(businessId: string) {
++  const cats = await listCategoriesApi(businessId)
++  return cats.map((c) => ({ id: c.id, name: c.name }))
++}
++
++export async function posProducts(businessId: string): Promise<Product[]> {
++  return (await listProductsApi(businessId)).filter((p) => p.is_active)
++}
++
++export async function posCustomers(businessId: string): Promise<CustomerRow[]> {
++  return (await listCustomers(businessId)).sort((a, b) => a.name.localeCompare(b.name))
++}
++
++export async function posCreateCustomer(input: { name: string; email: string | null; phone: string | null }): Promise<CustomerRow> {
++  try {
++    const r = await api().post<any>("/customers", input)
++    return toLegacyCustomer(r.data)
++  } catch (e) {
++    throw new Error(e instanceof ApiError ? (Object.values(e.fields)[0]?.[0] ?? e.message) : "Failed to add customer")
++  }
++}
++
++let lastOp: { fingerprint: string; id: string } | null = null
++
++/**
++ * Records the sale. Retry-safe: the same cart and payment always carries the same operation id, so pressing the button twice or
++ * retrying after a lost answer cannot record two sales; changing anything starts a new operation.
++ */
++export async function completeSale(input: PosSaleInput): Promise<any> {
++  const outlet = await defaultOutletId(input.businessId)
++  const body: Record<string, unknown> = {
++    outlet_id: outlet,
++    ...(input.customerId ? { customer_id: input.customerId } : {}),
++    items: input.items,
++    discount: {
++      ...(input.manualDiscount > 0 ? { manual: input.manualDiscount.toFixed(2) } : {}),
++      apply_group: input.applyGroup,
++      ...(input.pointsRedeemed > 0 ? { points_redeemed: input.pointsRedeemed } : {}),
++    },
++    payment: { mode: input.credit ? "credit" : "full", method: input.method, amount: input.amount.toFixed(2) },
++    expected_total: input.expectedTotal.toFixed(2),
++    ...(input.notes ? { notes: input.notes } : {}),
++  }
++  const fingerprint = JSON.stringify(body)
++  if (!lastOp || lastOp.fingerprint !== fingerprint) lastOp = { fingerprint, id: newOperationId() }
++  try {
++    const r = await api().post<any>("/sales", { ...body, client_operation_id: lastOp.id })
++    lastOp = null
++    return r.data
++  } catch (e) {
++    if (e instanceof ApiError) {
++      if (e.code === "price_changed") {
++        const actual = Number(e.fields.actual_total?.[0])
++        throw new PriceChangedError(`${e.message} Refresh the products and check the cart.`, Number.isFinite(actual) ? actual : null)
++      }
++      if (e.isNetwork) throw new Error("No connection. The sale was NOT recorded. Check your internet and try again.")
++      const first = Object.values(e.fields)[0]?.[0]
++      throw new Error(first ?? e.message)
++    }
++    throw e
++  }
++}
++
++/** The customer's points after a sale, read back from the server (always the real figure). */
++export async function customerPoints(customerId: string): Promise<number | null> {
++  try {
++    const r = await api().get<any>(`/customers/${customerId}`)
++    const n = Number(r.data.loyalty_points)
++    return Number.isFinite(n) ? n : null
++  } catch { return null }
 +}
 -- 
 2.43.0

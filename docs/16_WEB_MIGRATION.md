@@ -86,6 +86,7 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
 * `tools/e2e/run-web-browser.sh <Track> [scripts…]` — starts the PHP API + the Next.js dev server in API mode and drives **real headless Chromium** (Playwright):
   * `tools/e2e/web/inventory.mjs`: wrong password wording → sign in → add a product → **reload keeps the session** → edit stock (an audited count) → archive → asserts **0 Supabase requests** and that the only failing API call is the deliberate wrong password.
   * `tools/e2e/web/catalogue.mjs`: categories (add, product count, delete keeps the product uncategorised) and customers (create group + customer in it, a sale made online appears in the details dialog with the **server's** group discount applied — ₦90.00 for ₦100 at 10% —, edit, delete archives and keeps the sale history).
+  * `tools/e2e/web/pos.mjs`: cash sale (server's receipt number, stock drops); customer in a 10% group (server applies the discount, the quoted total matches); credit sale (invoice, nothing paid now, ₦225.45 owed); **a lost answer** (the server records the sale, the browser never hears; pressing again is recognised and does NOT sell twice); a price change after the quote (sale refused with `price_changed`, nothing recorded, the cashier is told, products reload).
   * `tools/e2e/web/auth.mjs`: real sign-up form → "Check your email" → sign in → an unmigrated screen shows the notice → migrated screen shows the signed-in person → sign out clears the tokens and a protected page redirects to sign-in.
 * `next build` in **both** modes (legacy and API) compiles; `tsc --noEmit` is clean.
 
@@ -94,6 +95,9 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
 2. **Two tabs could sign each other out**: the server revokes a session whose rotated refresh token is reused (theft protection). Refresh/resume now run under a Web Locks lock and read the token inside it.
 3. **A layout-level component (`LowStockBanner`) still queried Supabase** on every page; found by the "0 Supabase requests" assertion; moved to the data layer.
 4. Test-tooling: a stale `next dev` left holding the port made results meaningless; the runner now stops the whole process group and refuses to start if the port is already served.
+
+## 6b. A pre-existing bug found on the way (also fixed in the legacy path, behaviour identical in production)
+`app/pos/page.tsx addToCart` changed the cart item *inside* the state updater (`updatedItems[i].quantity += 1`). React strict mode (development only) runs updaters twice, so a second click added 2. Production builds are not affected, but it made development and testing misleading. The update is now immutable.
 
 ## 7. Production safety (read this)
 * **Nothing in `Track` has been pushed.** Pushing a branch to a repository connected to Vercel can create a *preview deployment*, and previews can be given production environment variables. I could not confirm from the Vercel API which project is `Track` or its preview settings. Before the first push to `Track`: in Vercel, set the project's **Preview** environment to have **no** Supabase production variables (or turn off preview builds / use an Ignored Build Step) — or tell me the branch is safe to push.
@@ -112,7 +116,7 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
 | 2 | Inventory | inventory (+ low-stock banner) | ✅ (browser-tested) |
 | 3 | Categories | categories | ✅ (browser-tested) |
 | 4 | Customers + groups + loyalty settings | customers, loyalty hook | ✅ (browser-tested; the POS customer picker moves with POS) |
-| 5 | POS (+ decision on offline in the browser) | pos, payment modal, customer select | |
+| 5 | POS | pos, payment modal, customer select, receipt branding hook | ✅ (browser-tested). **Offline decision:** the web till is online-only in API mode (a clear "sale NOT recorded" message); offline selling is the job of the Flutter apps (docs/14). The old IndexedDB queue is skipped in API mode because it inserted straight into Supabase. |
 | 6 | Sales, credit, expenses | sales, credit, expenses | |
 | 7 | Dashboard, profit, reports | dashboard, profit, reports | |
 | 8 | Purchases, suppliers, transfers, locations | purchases, transfers, locations | |
@@ -121,7 +125,7 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
 Estimate: modules 3–10 are each a session of work with the same pattern (data layer + adapter + browser test).
 
 ## 10. Not done / not verified
-* Only the **auth shell, inventory, categories and customers** are migrated; everything else shows a notice in API mode.
+* Only the **auth shell, inventory, categories, customers and POS** are migrated; everything else shows a notice in API mode.
 * The sign-up form's password hint and the e-mail verification screens still describe the Supabase flow.
 * Not tested on a phone-sized viewport, in Safari/Firefox, or against `api.example.com` (that server was returning HTTP 500 when last checked).
 * No visual review beyond one screenshot of the Inventory page running on the new API.
