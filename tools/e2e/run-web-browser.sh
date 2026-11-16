@@ -31,4 +31,6 @@ for _ in $(seq 1 60); do curl -sf "$API/health" >/dev/null 2>&1 && break; sleep 
 for _ in $(seq 1 120); do curl -s -o /dev/null "$WEB/login" && break; sleep 1; done
 # warm the pages so first-compile time does not count against the browser steps
 for p in login dashboard inventory; do curl -s -o /dev/null "$WEB/$p" || true; done
+# lets a test put its throw-away business on a paid plan (there is deliberately no API for that outside real billing)
+export LT_E2E_MYSQL="$MYSQL -u$TEST_DB_USER -p$TEST_DB_PASS ${CONN[*]} $DB"
 for s in "${SCRIPTS[@]}"; do LT_API="$API" LT_WEB="$WEB" NODE_PATH="${NODE_PATH:-}" node "$s"; done

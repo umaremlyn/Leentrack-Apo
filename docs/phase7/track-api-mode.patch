@@ -1,7 +1,7 @@
 From 9ce661e6cbfdf4b85ed1c5791caed58419d0ab6d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 11 Nov 2026 15:01:07 +0000
-Subject: [PATCH 1/5] feat(api-mode): optional LeenTrack PHP API backend behind
+Subject: [PATCH 1/6] feat(api-mode): optional LeenTrack PHP API backend behind
  NEXT_PUBLIC_API_BASE_URL (inventory slice)
 
 Build-time switch (lib/api/mode.ts): with NEXT_PUBLIC_API_BASE_URL unset the app is exactly the existing Supabase app
@@ -1507,7 +1507,7 @@ index bc20cf5..5145fd2 100644
 From fb5d20f866b1ccbfdf28acdc7e37dc04d6798856 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 11 Nov 2026 15:04:19 +0000
-Subject: [PATCH 2/5] fix(api-mode): cross-tab lock around refresh/resume
+Subject: [PATCH 2/6] fix(api-mode): cross-tab lock around refresh/resume
 
 The API revokes a session whose rotated refresh token is used twice, so two tabs refreshing at the same moment could sign the
 person out. Refresh and resume now run under a Web Locks lock and read the refresh token inside it.
@@ -1675,7 +1675,7 @@ index 5145fd2..f972e25 100644
 From db16e2bb330ef4ddcb45aaacea18c09562c392a5 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 16 Nov 2026 11:27:40 +0000
-Subject: [PATCH 3/5] feat(api-mode): categories and customers (+ loyalty
+Subject: [PATCH 3/6] feat(api-mode): categories and customers (+ loyalty
  settings hook) on the PHP API
 
 lib/data/categories.ts and lib/data/customers.ts hold the original Supabase queries (legacy) and the API implementations;
@@ -2224,7 +2224,7 @@ index 0000000..00b8030
 From d808a0d3a7d86dd0568bd18d6c865f1db6f2440f Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 16 Nov 2026 14:29:03 +0000
-Subject: [PATCH 4/5] feat(api-mode): point of sale on the PHP API
+Subject: [PATCH 4/6] feat(api-mode): point of sale on the PHP API
  (server-priced sales, retry-safe, price-change guard)
 
 - lib/data/pos.ts: products/categories/customers for the till; completeSale sends items, discount INPUTS, tender and the quoted
@@ -2631,7 +2631,7 @@ index 0000000..a98f8b3
 From 42ed100ab654ca8e061cd9e6fc6966faa4385278 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 16 Nov 2026 15:20:53 +0000
-Subject: [PATCH 5/5] feat(api-mode): sales (list, detail, edit), credit
+Subject: [PATCH 5/6] feat(api-mode): sales (list, detail, edit), credit
  repayments and expenses on the PHP API
 
 lib/data/sales.ts, credit.ts and expenses.ts hold the API implementations; the legacy Supabase code stays in the pages.
@@ -3271,6 +3271,376 @@ index 0000000..34e79f3
 +      })
 +    ).data
 +    return { total: n(r.total), balance_due: n(r.balance_due), refund_due: n(r.refund_due), extra_paid: n(r.extra_paid) }
++  } catch (e) {
++    throw toError(e)
++  }
++}
+-- 
+2.43.0
+
+
+From c73caf04363fa25152c325028913835614bd709f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 16 Nov 2026 16:30:20 +0000
+Subject: [PATCH 6/6] feat(api-mode): dashboard, My Profit and reports on the
+ PHP API
+
+Server-computed figures (it handles repayments, discounts, tax and costs): lib/data/dashboard.ts, profit.ts, reports.ts.
+CSV exports are built by the server (sales export covers the last 12 months: the API limits one report to 400 days).
+ApiClient.download() for file downloads with a fallback file name.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AfTmFoA3hZx1abuSoduadP
+---
+ app/dashboard/page.tsx | 16 +++++++++
+ app/profit/page.tsx    |  4 ++-
+ app/reports/page.tsx   | 11 +++++++
+ lib/api/client.ts      | 34 +++++++++++++++++++
+ lib/api/mode.ts        |  2 +-
+ lib/data/dashboard.ts  | 74 ++++++++++++++++++++++++++++++++++++++++++
+ lib/data/profit.ts     | 40 +++++++++++++++++++++++
+ lib/data/reports.ts    | 58 +++++++++++++++++++++++++++++++++
+ 8 files changed, 237 insertions(+), 2 deletions(-)
+ create mode 100644 lib/data/dashboard.ts
+ create mode 100644 lib/data/profit.ts
+ create mode 100644 lib/data/reports.ts
+
+diff --git a/app/dashboard/page.tsx b/app/dashboard/page.tsx
+index 0646d68..42aa863 100644
+--- a/app/dashboard/page.tsx
++++ b/app/dashboard/page.tsx
+@@ -6,6 +6,8 @@ import { useAuth } from "@/contexts/auth-context"
+ import { useBusiness } from "@/contexts/business-context"
+ import { formatCurrency } from "@/lib/utils/currency"
+ import { loadProfit } from "@/lib/profit/load"
++import { isApiMode } from "@/lib/api"
++import { loadDashboardApi } from "@/lib/data/dashboard"
+ import { ProtectedRoute } from "@/components/protected-route"
+ import Link from "next/link"
+ import {
+@@ -85,6 +87,20 @@ function DashboardContent() {
+ 
+   async function loadAll(bizId: string) {
+     setLoading(true)
++    if (isApiMode()) {
++      try {
++        const v = await loadDashboardApi()
++        setStats(v.stats)
++        setChart(v.chart)
++        setTopProducts(v.topProducts)
++        setRecentSales(v.recentSales)
++      } catch (e) {
++        console.error("Error loading the dashboard:", e)
++        setStats({ todayRevenue: 0, todayTxCount: 0, monthRevenue: 0, monthTxCount: 0, prevMonthRevenue: 0, totalProducts: 0, lowStockCount: 0, outOfStockCount: 0, inventoryValue: 0, totalCredit: 0, overdueCredit: 0, monthExpenses: 0, prevMonthExpenses: 0, pendingOrders: 0, todayProfit: null, monthProfit: null, monthNetProfit: null, monthProfitExpenses: 0, salesWithoutItems: 0, itemsMissingCost: 0, profitError: true })
++      }
++      setLoading(false)
++      return
++    }
+     const now        = new Date()
+     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+     const todayStr   = todayStart.toISOString()
+diff --git a/app/profit/page.tsx b/app/profit/page.tsx
+index 464b250..b0b88c0 100644
+--- a/app/profit/page.tsx
++++ b/app/profit/page.tsx
+@@ -9,6 +9,8 @@ import { ProtectedRoute } from "@/components/protected-route"
+ import PageHeader from "@/components/page-header"
+ import { formatCurrency } from "@/lib/utils/currency"
+ import { loadProfit, type ProfitData } from "@/lib/profit/load"
++import { isApiMode } from "@/lib/api"
++import { loadProfitApi } from "@/lib/data/profit"
+ import { PERIOD_LABELS, periodRange, type PeriodKey } from "@/lib/profit/compute"
+ 
+ export default function ProfitPage() {
+@@ -36,7 +38,7 @@ function ProfitContent() {
+     let cancelled = false
+     setLoading(true)
+     const { from, to } = periodRange(period)
+-    loadProfit(supabase, business.id, from, to)
++    ;(isApiMode() ? loadProfitApi(period) : loadProfit(supabase, business.id, from, to))
+       .then((d) => { if (!cancelled) setData(d) })
+       .catch(() => { if (!cancelled) setData({ ...(data as any), error: "Could not load your profit. Please try again." }) })
+       .finally(() => { if (!cancelled) setLoading(false) })
+diff --git a/app/reports/page.tsx b/app/reports/page.tsx
+index d7e6b35..699b75c 100644
+--- a/app/reports/page.tsx
++++ b/app/reports/page.tsx
+@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button"
+ import { ProtectedRoute } from "@/components/protected-route"
+ import PageHeader from "@/components/page-header"
+ import { supabase } from "@/lib/supabase"
++import { isApiMode } from "@/lib/api"
++import { reportStatsApi, exportCsvApi } from "@/lib/data/reports"
+ import { useState, useEffect } from "react"
+ import { useToast } from "@/hooks/use-toast"
+ import { formatCurrency } from "@/lib/utils/currency"
+@@ -57,6 +59,10 @@ function ReportsPageContent() {
+     if (!business?.id) return
+     setLoadingStats(true)
+     try {
++      if (isApiMode()) {
++        setStats(await reportStatsApi())
++        return
++      }
+       const [salesRes, productsRes, customersRes] = await Promise.all([
+         supabase.from("sales").select("id, total_amount").eq("business_id", business.id),
+         supabase.from("products").select("id, name, stock_quantity, min_stock_level, item_type").eq("business_id", business.id).eq("is_active", true),
+@@ -111,6 +117,11 @@ function ReportsPageContent() {
+     if (!business?.id) return
+     setExportingCsv(true)
+     try {
++      if (isApiMode()) {
++        const name = await exportCsvApi(type)
++        toast({ title: "Export complete", description: `${name} downloaded.` })
++        return
++      }
+       let csvContent = ""
+       let filename = ""
+ 
+diff --git a/lib/api/client.ts b/lib/api/client.ts
+index 1ab8141..93f9a4c 100644
+--- a/lib/api/client.ts
++++ b/lib/api/client.ts
+@@ -162,6 +162,40 @@ export class ApiClient {
+     throw new ApiError({ code: err.code ?? "error", message: err.message ?? "Request failed.", status: res.status, fields, requestId: json.meta?.request_id ?? null })
+   }
+ 
++  /** Downloads a file (e.g. a CSV export). Same authentication and token renewal as every other call. */
++  async download(path: string, query?: RequestOptions["query"], fallbackName = "download"): Promise<{ blob: Blob; filename: string }> {
++    const run = async () => {
++      const headers: Record<string, string> = {}
++      if (this.access) headers["Authorization"] = `Bearer ${this.access}`
++      if (this.businessId) headers["X-Business-Id"] = this.businessId
++      const qs = new URLSearchParams()
++      for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== null) qs.set(k, String(v))
++      let res: Response
++      try {
++        res = await this.fetchImpl(this.baseUrl + path + (qs.toString() ? "?" + qs : ""), { method: "GET", headers })
++      } catch {
++        throw new ApiError({ code: "network_error", message: "Cannot reach the server." })
++      }
++      const type = res.headers.get("content-type") ?? ""
++      if (!res.ok || type.includes("application/json")) {
++        let j: any = null
++        try { j = await res.json() } catch { /* not JSON */ }
++        const err = j?.error ?? {}
++        throw new ApiError({ code: err.code ?? "bad_response", message: err.message ?? "Unexpected response from the server.", status: res.status })
++      }
++      const cd = res.headers.get("content-disposition") ?? ""
++      const name = /filename="?([^";]+)"?/i.exec(cd)?.[1] ?? fallbackName   // the header is unreadable unless the server exposes it through CORS
++      return { blob: await res.blob(), filename: name }
++    }
++    try {
++      return await run()
++    } catch (e) {
++      if (!(e instanceof ApiError) || e.status !== 401 || !EXPIRED_CODES.has(e.code)) throw e
++      if (!(await this.refresh())) throw e
++      return run()
++    }
++  }
++
+   // ------------------------------------------------------------------ session
+   /** Single flight: concurrent callers share one refresh. Returns false when the person must sign in again. */
+   private refresh(): Promise<boolean> {
+diff --git a/lib/api/mode.ts b/lib/api/mode.ts
+index 3dad33a..2e0fd94 100644
+--- a/lib/api/mode.ts
++++ b/lib/api/mode.ts
+@@ -14,7 +14,7 @@ export function isApiMode(): boolean {
+  * Screens that have been moved onto the API. In API mode every other protected screen shows a notice instead of silently calling a
+  * backend that does not exist for it. Grow this list as pages move (docs/16 in the rebuild repository tracks the order).
+  */
+-export const MIGRATED_ROUTES: readonly string[] = ["/inventory", "/categories", "/customers", "/pos", "/sales", "/credit", "/expenses"]
++export const MIGRATED_ROUTES: readonly string[] = ["/inventory", "/categories", "/customers", "/pos", "/sales", "/credit", "/expenses", "/dashboard", "/profit", "/reports"]
+ 
+ export function isRouteMigrated(pathname: string | null | undefined): boolean {
+   if (!pathname) return false
+diff --git a/lib/data/dashboard.ts b/lib/data/dashboard.ts
+new file mode 100644
+index 0000000..3e78189
+--- /dev/null
++++ b/lib/data/dashboard.ts
+@@ -0,0 +1,74 @@
++/** The owner's dashboard from the server's own figures (it already handles repayments, tax, discounts and costs correctly). */
++import { api, ApiError } from "@/lib/api"
++
++const n = (v: unknown): number => {
++  const x = Number(v ?? 0)
++  return Number.isFinite(x) ? x : 0
++}
++
++export interface DashboardView {
++  stats: any
++  chart: { day: string; revenue: number; expenses: number }[]
++  topProducts: { name: string; qty: number; revenue: number }[]
++  recentSales: { id: string; sale_number: string; total_amount: number; payment_method: string; created_at: string; customer_name: string | null }[]
++}
++
++export async function loadDashboardApi(): Promise<DashboardView> {
++  try {
++    // this month so far, last month (for the comparison), and the last 7 days (for the chart)
++    const now = new Date()
++    const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
++    const lastMonthFrom = new Date(now.getFullYear(), now.getMonth() - 1, 1)
++    const lastMonthTo = new Date(now.getFullYear(), now.getMonth(), 0)
++    const weekFrom = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6)
++    // the dashboard's default period is "this month so far"; the other two ask for explicit dates
++    const [month, prev, week] = (
++      await Promise.all([
++        api().get<any>("/dashboard"),
++        api().get<any>("/dashboard", { from: ymd(lastMonthFrom), to: ymd(lastMonthTo) }),
++        api().get<any>("/dashboard", { from: ymd(weekFrom), to: ymd(now) }),
++      ])
++    ).map((r) => r.data)
++    const m = month.metrics
++    const t = month.today
++    const noItems = n(m.sales_without_items)
++    const todayProfit = n(t.sales_without_items) > 0 && n(t.gross_profit) === 0 && n(t.transactions) > 0 ? null : n(t.gross_profit)
++    const monthProfit = noItems > 0 && n(m.gross_profit) === 0 && n(m.transactions) > 0 ? null : n(m.gross_profit)
++    const stats = {
++      todayProfit,
++      monthProfit,
++      monthNetProfit: monthProfit === null ? null : n(m.net_profit),
++      monthProfitExpenses: n(m.expenses),
++      salesWithoutItems: noItems,
++      itemsMissingCost: n(m.items_missing_cost),
++      profitError: false,
++      todayRevenue: n(t.revenue_billed),
++      todayTxCount: n(t.transactions),
++      monthRevenue: n(m.revenue_billed),
++      monthTxCount: n(m.transactions),
++      prevMonthRevenue: n(prev.metrics.revenue_billed),
++      totalProducts: n(month.inventory.active_items),
++      lowStockCount: n(month.inventory.low_stock),
++      outOfStockCount: n(month.inventory.out_of_stock),
++      inventoryValue: n(month.inventory.value_at_retail),
++      totalCredit: n(month.credit.outstanding),
++      overdueCredit: n(month.credit.overdue),
++      monthExpenses: n(m.expenses),
++      prevMonthExpenses: n(prev.metrics.expenses),
++      pendingOrders: n(month.inventory.pending_purchase_orders),
++    }
++    const chart = (week.series ?? []).slice(-7).map((d: any) => ({
++      day: new Date(d.date + "T12:00:00").toLocaleDateString("en", { weekday: "short" }),
++      revenue: n(d.revenue_billed),
++      expenses: n(d.expenses),
++    }))
++    return {
++      stats,
++      chart,
++      topProducts: (month.top_products ?? []).slice(0, 5).map((p: any) => ({ name: p.name, qty: n(p.quantity), revenue: n(p.revenue) })),
++      recentSales: (month.recent_sales ?? []).map((s: any) => ({ id: s.id, sale_number: s.receipt_number, total_amount: n(s.total_amount), payment_method: s.payment_method, created_at: s.created_at, customer_name: s.customer_name ?? null })),
++    }
++  } catch (e) {
++    throw new Error(e instanceof ApiError ? (e.isNetwork ? "Network error. Please check your connection." : e.message) : "Could not load the dashboard.")
++  }
++}
+diff --git a/lib/data/profit.ts b/lib/data/profit.ts
+new file mode 100644
+index 0000000..ecae3d0
+--- /dev/null
++++ b/lib/data/profit.ts
+@@ -0,0 +1,40 @@
++/** "My Profit": the server computes profit (what customers paid after discount, without tax, minus what the goods cost) and the net after expenses. */
++import { api, ApiError } from "@/lib/api"
++import type { ProfitData } from "@/lib/profit/load"
++import type { PeriodKey } from "@/lib/profit/compute"
++
++const n = (v: unknown): number => {
++  const x = Number(v ?? 0)
++  return Number.isFinite(x) ? x : 0
++}
++const nn = (v: unknown): number | null => (v === null || v === undefined ? null : n(v))
++
++export async function loadProfitApi(period: PeriodKey): Promise<ProfitData> {
++  try {
++    const d = (await api().get<any>("/profit", { period, per_page: 100 })).data
++    return {
++      summary: {
++        sold: n(d.summary.sold),
++        cost: n(d.summary.cost),
++        profit: n(d.summary.profit),
++        margin: nn(d.summary.margin),
++        salesCounted: n(d.summary.sales_counted),
++        salesWithoutItems: n(d.summary.sales_without_items),
++        amountWithoutItems: n(d.summary.amount_without_items),
++        itemsMissingCost: n(d.summary.items_missing_cost),
++        productsMissingCost: d.summary.products_missing_cost ?? [],
++      },
++      bySale: (d.by_sale ?? []).map((s: any) => ({
++        id: s.id, receipt: s.receipt ?? "—", customer: s.customer ?? null, createdAt: s.created_at, hasItems: Boolean(s.has_items),
++        sold: n(s.sold), cost: n(s.cost), profit: n(s.profit), margin: nn(s.margin), costMissing: Boolean(s.cost_missing),
++      })),
++      byProduct: (d.by_product ?? []).map((p: any) => ({
++        key: p.product_id ?? p.name, name: p.name, qty: n(p.quantity), sold: n(p.sold), cost: n(p.cost), profit: n(p.profit), margin: nn(p.margin), costMissing: Boolean(p.cost_missing),
++      })),
++      expenses: n(d.expenses),
++    }
++  } catch (e) {
++    const empty = { summary: { sold: 0, cost: 0, profit: 0, margin: null, salesCounted: 0, salesWithoutItems: 0, amountWithoutItems: 0, itemsMissingCost: 0, productsMissingCost: [] }, bySale: [], byProduct: [], expenses: 0 }
++    return { ...empty, error: e instanceof ApiError && e.isNetwork ? "Could not load your sales. Please check your internet and try again." : "Could not load your profit. Please try again." }
++  }
++}
+diff --git a/lib/data/reports.ts b/lib/data/reports.ts
+new file mode 100644
+index 0000000..0d08e0c
+--- /dev/null
++++ b/lib/data/reports.ts
+@@ -0,0 +1,58 @@
++/** Reports page: the headline numbers and the CSV exports, from the server (exports need the plan's export feature; the server enforces it). */
++import { api, ApiError } from "@/lib/api"
++
++const n = (v: unknown): number => {
++  const x = Number(v ?? 0)
++  return Number.isFinite(x) ? x : 0
++}
++
++function toError(e: unknown): Error {
++  if (e instanceof ApiError) return new Error(e.isNetwork ? "Network error. Please check your connection." : e.message)
++  return e instanceof Error ? e : new Error("Something went wrong.")
++}
++
++export async function reportStatsApi() {
++  try {
++    const [sales, customers, dash] = await Promise.all([
++      api().get<any[]>("/sales", { per_page: 1 }),
++      api().get<any[]>("/customers", { per_page: 1 }),
++      api().get<any>("/dashboard"),
++    ])
++    return {
++      totalRevenue: n(sales.meta?.summary?.total),
++      totalSales: n(sales.meta?.summary?.count ?? sales.meta?.total),
++      totalProducts: n(dash.data.inventory.active_items),
++      totalCustomers: n(customers.meta?.total),
++      lowStockCount: n(dash.data.inventory.low_stock) + n(dash.data.inventory.out_of_stock),
++      topProducts: (dash.data.top_products ?? []).slice(0, 5).map((p: any) => ({ name: p.name, quantity: n(p.quantity), revenue: n(p.revenue) })),
++    }
++  } catch (e) {
++    throw toError(e)
++  }
++}
++
++/** The server builds the CSV (sales / inventory / customers) and the browser saves it. */
++export async function exportCsvApi(type: "sales" | "inventory" | "customers"): Promise<string> {
++  try {
++    const query: Record<string, string> = { format: "csv" }
++    if (type === "sales") {
++      // the API limits one report to 400 days, so the sales export covers the last 12 months (the original exported everything)
++      const now = new Date()
++      const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`
++      query.from = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 364))
++      query.to = ymd(now)
++    }
++    const { blob, filename } = await api().download(`/reports/${type}`, query, `${type}-${new Date().toISOString().slice(0, 10)}.csv`)
++    const url = URL.createObjectURL(blob)
++    const a = document.createElement("a")
++    a.href = url
++    a.download = filename
++    document.body.appendChild(a)
++    a.click()
++    a.remove()
++    URL.revokeObjectURL(url)
++    return type === "sales" ? `${filename} (last 12 months)` : filename
 +  } catch (e) {
 +    throw toError(e)
 +  }

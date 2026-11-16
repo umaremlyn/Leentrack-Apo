@@ -122,7 +122,7 @@ final class Kernel
                 ->withHeader('Vary', 'Origin')
                 ->withHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS')
                 ->withHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Idempotency-Key, X-Business-Id, X-Outlet-Id, X-Device-Id')
-                ->withHeader('Access-Control-Expose-Headers', 'X-Request-Id, Retry-After')
+                ->withHeader('Access-Control-Expose-Headers', 'X-Request-Id, Retry-After, Content-Disposition')
                 ->withHeader('Access-Control-Max-Age', '600');
         }
         return $response;

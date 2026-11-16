@@ -88,6 +88,7 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
   * `tools/e2e/web/catalogue.mjs`: categories (add, product count, delete keeps the product uncategorised) and customers (create group + customer in it, a sale made online appears in the details dialog with the **server's** group discount applied — ₦90.00 for ₦100 at 10% —, edit, delete archives and keeps the sale history).
   * `tools/e2e/web/pos.mjs`: cash sale (server's receipt number, stock drops); customer in a 10% group (server applies the discount, the quoted total matches); credit sale (invoice, nothing paid now, ₦225.45 owed); **a lost answer** (the server records the sale, the browser never hears; pressing again is recognised and does NOT sell twice); a price change after the quote (sale refused with `price_changed`, nothing recorded, the cashier is told, products reload).
   * `tools/e2e/web/books.mjs`: sales list with the server's receipt numbers; **editing a sale** from 2 to 3 units through the real dialog (the server recomputes the total, stock drops, the page shows the server's profit and a "Revised on" stamp); credit page (the server's balance; a part payment; **a lost answer while paying the rest — the retry does not pay twice**; the sale becomes completed); expenses (default categories, add, edit, delete).
+  * `tools/e2e/web/insight.mjs`: dashboard (revenue ₦640, expenses ₦50, credit owed ₦200, profit ₦400 / net ₦350 — all the server's), My Profit (periods; Rice flagged for having no cost price), Reports (headline numbers) and the **three CSV exports** (downloaded files checked for their content; they need a paid plan, which the test sets in its throw-away database).
   * `tools/e2e/web/auth.mjs`: real sign-up form → "Check your email" → sign in → an unmigrated screen shows the notice → migrated screen shows the signed-in person → sign out clears the tokens and a protected page redirects to sign-in.
 * `next build` in **both** modes (legacy and API) compiles; `tsc --noEmit` is clean.
 
@@ -103,6 +104,12 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
 ## 6c. More pre-existing problems found on the way
 * **Expenses: "Bank Transfer" and "Mobile Money" shared one stored value** (`transfer`), so every bank transfer was displayed as "Mobile Money" and React warned about duplicate keys. In API mode they are separate (`bank_transfer`, `mobile_money`); legacy mode is unchanged.
 * The sales page counted every sale in its totals; in API mode voided and refunded sales (a capability the old app did not have) are excluded from the sales figures.
+
+## 6d. Differences and a backend fix found with the insight pages
+* **The server's dashboard is more correct than the original's.** The original computed "credit owed" from sale totals and ignored repayments; the server subtracts them (a documented source defect). Dashboard "previous period" comparisons use the previous calendar month exactly as before.
+* **Sales CSV export covers the last 12 months** in API mode (the original exported every sale): the API limits one report to 400 days. Other exports are unchanged. *Decision for you:* allow an "all time" export by chunking requests, or keep this limit.
+* **Backend fix (found by the browser test):** the API's CORS list did not expose `Content-Disposition`, so a browser could not read a download's file name. It is exposed now (with a test) and the client has a fallback name. The server on the host needs the new code for exported files to carry the server's file name.
+* Reports page: the "advanced analytics" block stays plan-gated exactly as before.
 
 ## 7. Production safety (read this)
 * **Nothing in `Track` has been pushed.** Pushing a branch to a repository connected to Vercel can create a *preview deployment*, and previews can be given production environment variables. I could not confirm from the Vercel API which project is `Track` or its preview settings. Before the first push to `Track`: in Vercel, set the project's **Preview** environment to have **no** Supabase production variables (or turn off preview builds / use an Ignored Build Step) — or tell me the branch is safe to push.
@@ -123,14 +130,14 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
 | 4 | Customers + groups + loyalty settings | customers, loyalty hook | ✅ (browser-tested; the POS customer picker moves with POS) |
 | 5 | POS | pos, payment modal, customer select, receipt branding hook | ✅ (browser-tested). **Offline decision:** the web till is online-only in API mode (a clear "sale NOT recorded" message); offline selling is the job of the Flutter apps (docs/14). The old IndexedDB queue is skipped in API mode because it inserted straight into Supabase. |
 | 6 | Sales, credit, expenses | sales (list, receipt, **edit a sale**), credit (repayments), expenses (+ categories) | ✅ (browser-tested) |
-| 7 | Dashboard, profit, reports | dashboard, profit, reports | |
+| 7 | Dashboard, profit, reports | dashboard, profit, reports (+ CSV exports) | ✅ (browser-tested) |
 | 8 | Purchases, suppliers, transfers, locations | purchases, transfers, locations | |
 | 9 | Staff, settings, profile, branding, billing | staff, settings, profile, billing | |
 | 10 | Verify/reset/callback flows, admin console | verify-email, verify-phone, reset-password, auth/callback, admin | |
 Estimate: modules 3–10 are each a session of work with the same pattern (data layer + adapter + browser test).
 
 ## 10. Not done / not verified
-* Only the **auth shell, inventory, categories, customers, POS, sales, credit and expenses** are migrated; everything else shows a notice in API mode.
+* Only the **auth shell, inventory, categories, customers, POS, sales, credit, expenses, dashboard, profit and reports** are migrated; everything else shows a notice in API mode.
 * The sign-up form's password hint and the e-mail verification screens still describe the Supabase flow.
 * Not tested on a phone-sized viewport, in Safari/Firefox, or against `api.example.com` (that server was returning HTTP 500 when last checked).
 * No visual review beyond one screenshot of the Inventory page running on the new API.

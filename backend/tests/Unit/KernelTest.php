@@ -64,6 +64,8 @@ final class KernelTest extends TestCase
         [$bad] = $this->call('GET', '/api/v1/health', ['HTTP_ORIGIN' => 'https://evil.example']);
         $this->assertArrayNotHasKey('Access-Control-Allow-Origin', $bad->headers);
         $this->assertArrayNotHasKey('Access-Control-Allow-Credentials', $ok->headers);
+        // a browser can only read the file name of a download (CSV/PDF) if the server exposes this header
+        $this->assertStringContainsString('Content-Disposition', $ok->headers['Access-Control-Expose-Headers']);
     }
 
     public function testProductionRefusesDebug(): void
