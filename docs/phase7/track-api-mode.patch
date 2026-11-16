@@ -1,7 +1,7 @@
 From 9ce661e6cbfdf4b85ed1c5791caed58419d0ab6d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 11 Nov 2026 15:01:07 +0000
-Subject: [PATCH 1/4] feat(api-mode): optional LeenTrack PHP API backend behind
+Subject: [PATCH 1/5] feat(api-mode): optional LeenTrack PHP API backend behind
  NEXT_PUBLIC_API_BASE_URL (inventory slice)
 
 Build-time switch (lib/api/mode.ts): with NEXT_PUBLIC_API_BASE_URL unset the app is exactly the existing Supabase app
@@ -1507,7 +1507,7 @@ index bc20cf5..5145fd2 100644
 From fb5d20f866b1ccbfdf28acdc7e37dc04d6798856 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 11 Nov 2026 15:04:19 +0000
-Subject: [PATCH 2/4] fix(api-mode): cross-tab lock around refresh/resume
+Subject: [PATCH 2/5] fix(api-mode): cross-tab lock around refresh/resume
 
 The API revokes a session whose rotated refresh token is used twice, so two tabs refreshing at the same moment could sign the
 person out. Refresh and resume now run under a Web Locks lock and read the refresh token inside it.
@@ -1675,7 +1675,7 @@ index 5145fd2..f972e25 100644
 From db16e2bb330ef4ddcb45aaacea18c09562c392a5 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 16 Nov 2026 11:27:40 +0000
-Subject: [PATCH 3/4] feat(api-mode): categories and customers (+ loyalty
+Subject: [PATCH 3/5] feat(api-mode): categories and customers (+ loyalty
  settings hook) on the PHP API
 
 lib/data/categories.ts and lib/data/customers.ts hold the original Supabase queries (legacy) and the API implementations;
@@ -2224,7 +2224,7 @@ index 0000000..00b8030
 From d808a0d3a7d86dd0568bd18d6c865f1db6f2440f Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 16 Nov 2026 14:29:03 +0000
-Subject: [PATCH 4/4] feat(api-mode): point of sale on the PHP API
+Subject: [PATCH 4/5] feat(api-mode): point of sale on the PHP API
  (server-priced sales, retry-safe, price-change guard)
 
 - lib/data/pos.ts: products/categories/customers for the till; completeSale sends items, discount INPUTS, tender and the quoted
@@ -2623,6 +2623,657 @@ index 0000000..a98f8b3
 +    const n = Number(r.data.loyalty_points)
 +    return Number.isFinite(n) ? n : null
 +  } catch { return null }
++}
+-- 
+2.43.0
+
+
+From 42ed100ab654ca8e061cd9e6fc6966faa4385278 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 16 Nov 2026 15:20:53 +0000
+Subject: [PATCH 5/5] feat(api-mode): sales (list, detail, edit), credit
+ repayments and expenses on the PHP API
+
+lib/data/sales.ts, credit.ts and expenses.ts hold the API implementations; the legacy Supabase code stays in the pages.
+Server-owned numbers everywhere (totals, repaid, profit, can_edit); retry-safe repayments; edit-a-sale keeps its stale-data guards.
+Voided/refunded sales are excluded from the sales figures. In API mode Bank Transfer and Mobile Money are separate payment values.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AfTmFoA3hZx1abuSoduadP
+---
+ app/credit/page.tsx                   |  49 ++++++----
+ app/expenses/page.tsx                 |  51 ++++++++---
+ app/sales/page.tsx                    |  28 ++++--
+ components/sales/edit-sale-dialog.tsx |  36 ++++++--
+ lib/api/mode.ts                       |   2 +-
+ lib/data/credit.ts                    |  60 +++++++++++++
+ lib/data/expenses.ts                  |  81 +++++++++++++++++
+ lib/data/sales.ts                     | 124 ++++++++++++++++++++++++++
+ 8 files changed, 389 insertions(+), 42 deletions(-)
+ create mode 100644 lib/data/credit.ts
+ create mode 100644 lib/data/expenses.ts
+ create mode 100644 lib/data/sales.ts
+
+diff --git a/app/credit/page.tsx b/app/credit/page.tsx
+index bccf9f6..b7652b3 100644
+--- a/app/credit/page.tsx
++++ b/app/credit/page.tsx
+@@ -23,6 +23,8 @@ import {
+ } from "@/components/ui/select"
+ import { useToast } from "@/components/ui/use-toast"
+ import { supabase } from "@/lib/supabase"
++import { isApiMode } from "@/lib/api"
++import { listCreditApi, recordRepaymentApi } from "@/lib/data/credit"
+ import { useAuth } from "@/contexts/auth-context"
+ import { useBusiness } from "@/contexts/business-context"
+ import { ProtectedRoute } from "@/components/protected-route"
+@@ -134,6 +136,10 @@ function CreditContent() {
+   const fetchCreditSales = async () => {
+     setLoading(true)
+     try {
++      if (isApiMode()) {
++        setCustomers(await listCreditApi())
++        return
++      }
+       // Fetch all pending sales with customer info
+       const { data: sales, error: salesErr } = await supabase
+         .from("sales")
+@@ -261,26 +267,31 @@ function CreditContent() {
+     setPaying(true)
+     setPayError("")
+     try {
+-      // Insert repayment record
+-      const { error: repErr } = await supabase.from("debt_repayments").insert({
+-        business_id: business!.id,
+-        sale_id: payingSale.sale.id,
+-        customer_id: payingSale.customer.id,
+-        amount,
+-        payment_method: payMethod,
+-        notes: payNotes.trim() || null,
+-        created_by: user!.id,
+-        created_at: new Date().toISOString(),
+-      })
+-      if (repErr) throw repErr
+-
+-      // If fully settled, mark sale as completed
+       const newBalance = payingSale.sale.balance_due - amount
+-      if (newBalance <= 0.005) {
+-        await supabase
+-          .from("sales")
+-          .update({ payment_status: "completed", updated_at: new Date().toISOString() })
+-          .eq("id", payingSale.sale.id)
++      if (isApiMode()) {
++        // the server records the repayment and settles the sale itself when the balance reaches zero
++        await recordRepaymentApi({ saleId: payingSale.sale.id, amount, method: payMethod, notes: payNotes.trim() || null })
++      } else {
++        // Insert repayment record
++        const { error: repErr } = await supabase.from("debt_repayments").insert({
++          business_id: business!.id,
++          sale_id: payingSale.sale.id,
++          customer_id: payingSale.customer.id,
++          amount,
++          payment_method: payMethod,
++          notes: payNotes.trim() || null,
++          created_by: user!.id,
++          created_at: new Date().toISOString(),
++        })
++        if (repErr) throw repErr
++
++        // If fully settled, mark sale as completed
++        if (newBalance <= 0.005) {
++          await supabase
++            .from("sales")
++            .update({ payment_status: "completed", updated_at: new Date().toISOString() })
++            .eq("id", payingSale.sale.id)
++        }
+       }
+ 
+       toast({
+diff --git a/app/expenses/page.tsx b/app/expenses/page.tsx
+index ca7d60e..bdbca05 100644
+--- a/app/expenses/page.tsx
++++ b/app/expenses/page.tsx
+@@ -31,6 +31,8 @@ import {
+ import { Badge } from "@/components/ui/badge"
+ import { useToast } from "@/components/ui/use-toast"
+ import { supabase } from "@/lib/supabase"
++import { isApiMode } from "@/lib/api"
++import { listExpensesApi, listExpenseCategoriesApi, saveExpenseApi, deleteExpenseApi, addExpenseCategoryApi, deleteExpenseCategoryApi, seedExpenseCategoriesApi } from "@/lib/data/expenses"
+ import { useAuth } from "@/contexts/auth-context"
+ import { useBusiness } from "@/contexts/business-context"
+ import { ProtectedRoute } from "@/components/protected-route"
+@@ -83,17 +85,20 @@ interface Expense {
+   expense_categories?: { name: string } | null
+ }
+ 
++// In the original database "Bank Transfer" and "Mobile Money" shared one stored value ("transfer"), so a bank transfer was shown as
++// "Mobile Money". The API keeps them apart, so in API mode they get their own values (and no duplicate React keys).
+ const PAYMENT_METHODS = [
+   { label: "Cash",          value: "cash"     },
+-  { label: "Bank Transfer", value: "transfer" },
++  { label: "Bank Transfer", value: isApiMode() ? "bank_transfer" : "transfer" },
+   { label: "Card",          value: "card"     },
+-  { label: "Mobile Money",  value: "transfer" },
++  { label: "Mobile Money",  value: isApiMode() ? "mobile_money" : "transfer" },
+   { label: "Paystack",      value: "paystack" },
+   { label: "Other",         value: "other"    },
+ ]
+-const PM_LABEL: Record<string, string> = Object.fromEntries(
+-  PAYMENT_METHODS.map((m) => [m.value, m.label])
+-)
++const PM_LABEL: Record<string, string> = {
++  ...Object.fromEntries(PAYMENT_METHODS.map((m) => [m.value, m.label])),
++  ...(isApiMode() ? { transfer: "Bank Transfer" } : {}),
++}
+ const CHART_COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4", "#f97316", "#84cc16"]
+ 
+ const DEFAULT_CATEGORIES = [
+@@ -179,6 +184,10 @@ function ExpensesContent() {
+   }
+ 
+   const fetchExpenses = async () => {
++    if (isApiMode()) {
++      try { setExpenses(await listExpensesApi(business!.id)) } catch { toast({ title: "Failed to load expenses", variant: "destructive" }) }
++      return
++    }
+     const { data, error } = await supabase
+       .from("expenses")
+       .select("*, expense_categories(name)")
+@@ -193,6 +202,10 @@ function ExpensesContent() {
+   }
+ 
+   const fetchCategories = async () => {
++    if (isApiMode()) {
++      try { setCategories(await listExpenseCategoriesApi(business!.id)) } catch { /* the list just stays empty */ }
++      return
++    }
+     const { data, error } = await supabase
+       .from("expense_categories")
+       .select("*")
+@@ -295,8 +308,12 @@ function ExpensesContent() {
+       updated_at: new Date().toISOString(),
+     }
+ 
+-    let error
+-    if (editingExpense) {
++    let error: any
++    if (isApiMode()) {
++      try {
++        await saveExpenseApi({ description: form.description.trim(), amount, category_id: form.category_id || null, payment_method: form.payment_method, expense_date: form.expense_date, notes: form.notes?.trim() || null }, editingExpense?.id ?? null)
++      } catch (e) { error = e }
++    } else if (editingExpense) {
+       ;({ error } = await supabase.from("expenses").update(payload).eq("id", editingExpense.id))
+     } else {
+       ;({ error } = await supabase.from("expenses").insert({ ...payload, created_at: new Date().toISOString() }))
+@@ -321,7 +338,9 @@ function ExpensesContent() {
+ 
+   const deleteExpense = async () => {
+     if (!deletingId) return
+-    const { error } = await supabase.from("expenses").delete().eq("id", deletingId)
++    let error: any = null
++    if (isApiMode()) { try { await deleteExpenseApi(deletingId) } catch (e) { error = e } }
++    else ({ error } = await supabase.from("expenses").delete().eq("id", deletingId))
+     setDeleteDialog(false)
+     setDeletingId(null)
+     if (error) {
+@@ -341,13 +360,16 @@ function ExpensesContent() {
+     )
+     if (duplicate) { setCategoryError("This category already exists."); return }
+ 
+-    const { error } = await supabase.from("expense_categories").insert({
++    let error: any = null
++    if (isApiMode()) {
++      try { await addExpenseCategoryApi(newCategoryName.trim(), newCategoryDesc.trim() || null) } catch (e) { error = e }
++    } else ({ error } = await supabase.from("expense_categories").insert({
+       business_id: business!.id,
+       name: newCategoryName.trim(),
+       description: newCategoryDesc.trim() || null,
+       created_at: new Date().toISOString(),
+       updated_at: new Date().toISOString(),
+-    })
++    }))
+ 
+     if (error) {
+       toast({ title: "Failed to add category", description: error.message, variant: "destructive" })
+@@ -371,7 +393,9 @@ function ExpensesContent() {
+       })
+       return
+     }
+-    const { error } = await supabase.from("expense_categories").delete().eq("id", id)
++    let error: any = null
++    if (isApiMode()) { try { await deleteExpenseCategoryApi(id) } catch (e) { error = e } }
++    else ({ error } = await supabase.from("expense_categories").delete().eq("id", id))
+     if (error) {
+       toast({ title: "Delete failed", description: error.message, variant: "destructive" })
+       return
+@@ -382,6 +406,11 @@ function ExpensesContent() {
+ 
+   const seedDefaultCategories = async () => {
+     if (categories.length > 0) return
++    if (isApiMode()) {
++      try { await seedExpenseCategoriesApi() } catch { /* already has some, or offline: the list below shows what exists */ }
++      await fetchCategories()
++      return
++    }
+     const rows = DEFAULT_CATEGORIES.map((name) => ({
+       business_id: business!.id,
+       name,
+diff --git a/app/sales/page.tsx b/app/sales/page.tsx
+index aca011b..2a9e36e 100644
+--- a/app/sales/page.tsx
++++ b/app/sales/page.tsx
+@@ -6,6 +6,8 @@ import { Input } from "@/components/ui/input"
+ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+ import { supabase } from "@/lib/supabase"
++import { isApiMode } from "@/lib/api"
++import { listSalesApi, saleDetailApi } from "@/lib/data/sales"
+ import { useAuth } from "@/contexts/auth-context"
+ import { DocumentView } from "@/components/documents/document-view"
+ import { useBusinessBranding } from "@/hooks/use-business-branding"
+@@ -79,6 +81,10 @@ function SalesPageContent() {
+ 
+   const fetchSales = async () => {
+     try {
++      if (isApiMode()) {
++        setSales(await listSalesApi(business?.id as string))
++        return
++      }
+       const { data, error } = await supabase
+         .from("sales")
+         .select("*, customer:customer_id(name, email, phone)")
+@@ -107,11 +113,13 @@ function SalesPageContent() {
+     // the refund instruction stays on screen until the cashier closes the receipt (a toast would disappear)
+     setEditNotice({ tone: refund > 0.005 ? "refund" : "info", text: message })
+     try {
+-      const { data: fresh } = await supabase
+-        .from("sales")
+-        .select("*, customer:customer_id(name, email, phone)")
+-        .eq("id", selectedSale.id)
+-        .maybeSingle()
++      const { data: fresh } = isApiMode()
++        ? { data: { id: selectedSale.id } as any }
++        : await supabase
++            .from("sales")
++            .select("*, customer:customer_id(name, email, phone)")
++            .eq("id", selectedSale.id)
++            .maybeSingle()
+       await fetchSales()
+       if (fresh) await viewSaleDetails(fresh, true)
+       else setIsReceiptOpen(false)
+@@ -184,6 +192,16 @@ function SalesPageContent() {
+ 
+   const viewSaleDetails = async (sale: any, keepNotice = false) => {
+     if (!keepNotice) setEditNotice(null)
++    if (isApiMode()) {
++      try {
++        setSelectedSale(await saleDetailApi(sale.id, business?.name ?? null))
++        setIsReceiptOpen(true)
++      } catch (error) {
++        console.error("Error fetching sale details:", error)
++        toast({ title: "Could not open this sale", description: (error as Error).message, variant: "destructive" })
++      }
++      return
++    }
+     try {
+       let { data: saleItems, error: itemsError } = await supabase
+         .from("sale_items")
+diff --git a/components/sales/edit-sale-dialog.tsx b/components/sales/edit-sale-dialog.tsx
+index 533c885..fb6e224 100644
+--- a/components/sales/edit-sale-dialog.tsx
++++ b/components/sales/edit-sale-dialog.tsx
+@@ -5,6 +5,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
+ import { Button } from "@/components/ui/button"
+ import { Input } from "@/components/ui/input"
+ import { supabase } from "@/lib/supabase"
++import { isApiMode } from "@/lib/api"
++import { editSaleApi } from "@/lib/data/sales"
++import { listProducts as listCatalogue } from "@/lib/data/products"
+ import { computeEdit, parseNumber, r2 } from "@/lib/sales/edit-math"
+ import { AlertTriangle, CheckCircle2, Loader2, Minus, Plus, Search, Trash2 } from "lucide-react"
+ 
+@@ -70,12 +73,19 @@ export function EditSaleDialog({ open, onOpenChange, sale, businessId, money, on
+     if (!open || !businessId) return
+     let cancelled = false
+     ;(async () => {
+-      const { data, error: err } = await supabase
+-        .from("products")
+-        .select("id, name, selling_price, price, stock_quantity, item_type, is_active")
+-        .eq("business_id", businessId)
+-        .order("name")
+-        .limit(1000)
++      let data: any[] | null = null
++      let err: any = null
++      if (isApiMode()) {
++        try { data = await listCatalogue(businessId) } catch (e) { err = e }
++      } else {
++        const res = await supabase
++          .from("products")
++          .select("id, name, selling_price, price, stock_quantity, item_type, is_active")
++          .eq("business_id", businessId)
++          .order("name")
++          .limit(1000)
++        data = res.data; err = res.error
++      }
+       if (cancelled) return
+       if (err) { setProductsError(true); return }
+       setProductsError(false)
+@@ -167,6 +177,20 @@ export function EditSaleDialog({ open, onOpenChange, sale, businessId, money, on
+     if (!canSave || noCustomerBlock) return
+     setSaving(true); setError("")
+     try {
++      if (isApiMode()) {
++        const result = await editSaleApi({
++          saleId: sale.id,
++          items: lines.map((l, i) => ({ product_id: l.product_id, quantity: parsed[i].q, unit_price: parsed[i].p })),
++          discount: calc.discount,
++          extraPaid: payNow,
++          extraMethod: method,
++          reason: reason.trim() || null,
++          expectedUpdatedAt: sale.updatedAt,
++          expectedPaid: sale.paidSoFar,
++        })
++        onSaved(result as any)
++        return
++      }
+       const { data, error: err } = await supabase.rpc("edit_sale", {
+         p_sale_id: sale.id,
+         p_items: lines.map((l, i) => ({ product_id: l.product_id, quantity: parsed[i].q, unit_price: parsed[i].p })),
+diff --git a/lib/api/mode.ts b/lib/api/mode.ts
+index d8e2841..3dad33a 100644
+--- a/lib/api/mode.ts
++++ b/lib/api/mode.ts
+@@ -14,7 +14,7 @@ export function isApiMode(): boolean {
+  * Screens that have been moved onto the API. In API mode every other protected screen shows a notice instead of silently calling a
+  * backend that does not exist for it. Grow this list as pages move (docs/16 in the rebuild repository tracks the order).
+  */
+-export const MIGRATED_ROUTES: readonly string[] = ["/inventory", "/categories", "/customers", "/pos"]
++export const MIGRATED_ROUTES: readonly string[] = ["/inventory", "/categories", "/customers", "/pos", "/sales", "/credit", "/expenses"]
+ 
+ export function isRouteMigrated(pathname: string | null | undefined): boolean {
+   if (!pathname) return false
+diff --git a/lib/data/credit.ts b/lib/data/credit.ts
+new file mode 100644
+index 0000000..04c4fc4
+--- /dev/null
++++ b/lib/data/credit.ts
+@@ -0,0 +1,60 @@
++/** Credit sales (who owes what) and repayments. api only: the legacy page keeps its own Supabase code. */
++import { api, ApiError, fetchAll, newOperationId } from "@/lib/api"
++
++const n = (v: unknown): number => {
++  const x = Number(v ?? 0)
++  return Number.isFinite(x) ? x : 0
++}
++
++function toError(e: unknown): Error {
++  if (e instanceof ApiError) {
++    const first = Object.values(e.fields)[0]?.[0]
++    return new Error(first ?? (e.isNetwork ? "Network error. Please check your connection." : e.message))
++  }
++  return e instanceof Error ? e : new Error("Something went wrong.")
++}
++
++/** Customers with open credit, largest debt first, with every repayment: the server does the arithmetic. */
++export async function listCreditApi(): Promise<any[]> {
++  try {
++    const rows = await fetchAll<any>(api(), "/credit")
++    return rows
++      .map((c) => ({
++        id: c.id,
++        name: c.name,
++        phone: c.phone ?? null,
++        total_owed: n(c.total_owed),
++        oldest_debt_date: c.oldest_debt_date,
++        sales: (c.sales ?? []).map((s: any) => ({
++          id: s.id,
++          receipt_number: s.receipt_number,
++          total_amount: n(s.total_amount),
++          amount_paid_upfront: n(s.amount_paid_upfront),
++          total_repaid: n(s.total_repaid),
++          balance_due: n(s.balance_due),
++          created_at: s.created_at,
++          notes: s.notes ?? null,
++          days_overdue: n(s.days_old),
++          repayments: (s.repayments ?? []).map((r: any) => ({ id: r.id, amount: n(r.amount), payment_method: r.payment_method, notes: r.notes ?? null, created_at: r.created_at })),
++        })),
++      }))
++      .sort((a, b) => b.total_owed - a.total_owed)
++  } catch (e) {
++    throw toError(e)
++  }
++}
++
++let lastOp: { fingerprint: string; id: string } | null = null
++
++/** Retry-safe: the same repayment always carries the same operation id, so a double press or a lost answer cannot record it twice. */
++export async function recordRepaymentApi(a: { saleId: string; amount: number; method: string; notes: string | null }): Promise<void> {
++  const body = { amount: a.amount.toFixed(2), method: a.method === "transfer" ? "bank_transfer" : a.method, ...(a.notes ? { notes: a.notes } : {}) }
++  const fingerprint = a.saleId + JSON.stringify(body)
++  if (!lastOp || lastOp.fingerprint !== fingerprint) lastOp = { fingerprint, id: newOperationId() }
++  try {
++    await api().post(`/sales/${a.saleId}/repayments`, { ...body, client_operation_id: lastOp.id })
++    lastOp = null
++  } catch (e) {
++    throw toError(e)
++  }
++}
+diff --git a/lib/data/expenses.ts b/lib/data/expenses.ts
+new file mode 100644
+index 0000000..70024b8
+--- /dev/null
++++ b/lib/data/expenses.ts
+@@ -0,0 +1,81 @@
++/** Expenses and expense categories. legacy = the original Supabase queries (kept in the page); api = the LeenTrack PHP API. */
++import { api, ApiError, fetchAll } from "@/lib/api"
++
++const n = (v: unknown): number => {
++  const x = Number(v ?? 0)
++  return Number.isFinite(x) ? x : 0
++}
++
++function toError(e: unknown): Error {
++  if (e instanceof ApiError) {
++    const first = Object.values(e.fields)[0]?.[0]
++    return new Error(first ?? (e.isNetwork ? "Network error. Please check your connection." : e.message))
++  }
++  return e instanceof Error ? e : new Error("Something went wrong.")
++}
++
++export async function listExpensesApi(businessId: string): Promise<any[]> {
++  try {
++    const rows = await fetchAll<any>(api(), "/expenses")
++    return rows
++      .map((e) => ({
++        id: e.id,
++        business_id: businessId,
++        description: e.description,
++        amount: n(e.amount),
++        category_id: e.category_id ?? null,
++        payment_method: e.payment_method ?? "cash",
++        expense_date: e.expense_date,
++        notes: e.notes ?? null,
++        user_id: e.user_id ?? null,
++        created_at: e.created_at ?? "",
++        expense_categories: e.category_id && e.category_name ? { name: e.category_name } : null,
++      }))
++      .sort((a, b) => b.expense_date.localeCompare(a.expense_date))
++  } catch (e) {
++    throw toError(e)
++  }
++}
++
++export async function listExpenseCategoriesApi(businessId: string): Promise<any[]> {
++  try {
++    const rows = await fetchAll<any>(api(), "/expense-categories")
++    return rows.map((c) => ({ id: c.id, business_id: businessId, name: c.name, description: c.description ?? null, created_at: c.created_at ?? "" })).sort((a, b) => a.name.localeCompare(b.name))
++  } catch (e) {
++    throw toError(e)
++  }
++}
++
++export async function saveExpenseApi(input: { description: string; amount: number; category_id: string | null; payment_method: string; expense_date: string; notes?: string | null }, editingId: string | null): Promise<void> {
++  const body = {
++    description: input.description,
++    amount: input.amount.toFixed(2),
++    category_id: input.category_id,
++    payment_method: input.payment_method === "transfer" ? "bank_transfer" : input.payment_method,
++    expense_date: input.expense_date,
++    ...(input.notes ? { notes: input.notes } : {}),
++  }
++  try {
++    if (editingId) await api().patch(`/expenses/${editingId}`, body)
++    else await api().post("/expenses", body)
++  } catch (e) {
++    throw toError(e)
++  }
++}
++
++export async function deleteExpenseApi(id: string): Promise<void> {
++  try { await api().delete(`/expenses/${id}`) } catch (e) { throw toError(e) }
++}
++
++export async function addExpenseCategoryApi(name: string, description: string | null): Promise<void> {
++  try { await api().post("/expense-categories", { name, description }) } catch (e) { throw toError(e) }
++}
++
++export async function deleteExpenseCategoryApi(id: string): Promise<void> {
++  try { await api().delete(`/expense-categories/${id}`) } catch (e) { throw toError(e) }
++}
++
++/** The server's own default list (the API only seeds a business that has none). */
++export async function seedExpenseCategoriesApi(): Promise<void> {
++  try { await api().post("/expense-categories/seed-defaults", {}) } catch (e) { throw toError(e) }
++}
+diff --git a/lib/data/sales.ts b/lib/data/sales.ts
+new file mode 100644
+index 0000000..34e79f3
+--- /dev/null
++++ b/lib/data/sales.ts
+@@ -0,0 +1,124 @@
++/**
++ * Sales history, sale detail and "edit a sale". legacy = the original Supabase queries and database functions (they stay in the page and
++ * dialog); api = the LeenTrack PHP API, where the SERVER owns every number (totals, what has been repaid, profit, whether it can be edited).
++ */
++import { api, ApiError, fetchAll } from "@/lib/api"
++
++const n = (v: unknown): number => {
++  const x = Number(v ?? 0)
++  return Number.isFinite(x) ? x : 0
++}
++
++function toError(e: unknown): Error {
++  if (e instanceof ApiError) {
++    const first = Object.values(e.fields)[0]?.[0]
++    return new Error(first ?? (e.isNetwork ? "Network error. Please check your connection." : e.message))
++  }
++  return e instanceof Error ? e : new Error("Something went wrong.")
++}
++
++/** One row of the sales list in the shape the page already renders. Voided and refunded sales are not part of the sales figures. */
++export async function listSalesApi(businessId: string): Promise<any[]> {
++  try {
++    const rows = await fetchAll<any>(api(), "/sales")
++    return rows
++      .filter((s) => s.payment_status !== "voided" && s.payment_status !== "refunded")
++      .map((s) => ({
++        id: s.id,
++        business_id: businessId,
++        sale_number: s.receipt_number,
++        receipt_number: s.receipt_number,
++        created_at: s.created_at,
++        customer_id: s.customer_id ?? null,
++        customer: s.customer_name ? { name: s.customer_name } : null,
++        total_amount: n(s.total_amount),
++        amount_paid: n(s.amount_paid),
++        payment_method: s.payment_method,
++        payment_status: s.payment_status,
++        is_credit: Boolean(s.is_credit),
++      }))
++      .sort((a, b) => b.created_at.localeCompare(a.created_at))
++  } catch (e) {
++    throw toError(e)
++  }
++}
++
++/** The whole sale as the receipt/edit screens expect it, from the server's own figures. */
++export async function saleDetailApi(saleId: string, businessName: string | null): Promise<any> {
++  try {
++    const d = (await api().get<any>(`/sales/${saleId}`)).data
++    const items = (d.items ?? []).map((i: any) => ({
++      id: i.id,
++      product_id: i.product_id,
++      name: i.name || "Item",
++      price: n(i.unit_price),
++      quantity: n(i.quantity),
++      total: n(i.total_price),
++      unit_cost: i.unit_cost === null || i.unit_cost === undefined ? null : n(i.unit_cost),
++      is_service: i.item_type === "service",
++    }))
++    const total = n(d.total_amount)
++    const paidSoFar = n(d.paid_so_far)
++    return {
++      profit_info: d.profit_info ? { sold: n(d.profit_info.sold), cost: n(d.profit_info.cost), profit: n(d.profit_info.profit), costMissing: Boolean(d.profit_info.cost_missing) } : null,
++      id: d.id,
++      sale_number: d.receipt_number,
++      date: d.created_at,
++      customer: d.customer ? { id: d.customer.id, name: d.customer.name, email: d.customer.email ?? null, phone: d.customer.phone ?? null } : null,
++      items,
++      subtotal: n(d.subtotal),
++      discount: n(d.discount_amount),
++      tax: n(d.tax_amount),
++      total,
++      payment_method: d.is_credit ? "Credit Sale" : d.payment_method || "cash",
++      payment_status: d.status,
++      amount_paid: paidSoFar,
++      balance_due: n(d.balance_due),
++      change: n(d.change_amount),
++      is_credit: Boolean(d.is_credit),
++      business_name: businessName,
++      revised_at: n(d.edit_count) > 0 ? d.last_edited_at ?? null : null,
++      can_edit: Boolean(d.can_edit) && items.length > 0,
++      paid_so_far: paidSoFar,
++      updated_at: d.updated_at,
++      raw_discount: n(d.discount_amount),
++      raw_tax: n(d.tax_amount),
++      customer_id: d.customer?.id ?? null,
++    }
++  } catch (e) {
++    throw toError(e)
++  }
++}
++
++const apiMethod = (m: string) => (m === "transfer" ? "bank_transfer" : m)
++
++export interface EditSaleArgs {
++  saleId: string
++  items: { product_id: string; quantity: number; unit_price: number }[]
++  discount: number
++  extraPaid: number
++  extraMethod: string
++  reason: string | null
++  expectedUpdatedAt: string
++  expectedPaid: number
++}
++
++/** Same checks as before (the sale must not have changed since it was opened); the server recomputes everything and answers with the money outcome. */
++export async function editSaleApi(a: EditSaleArgs): Promise<{ total: number; balance_due: number; refund_due: number; extra_paid: number }> {
++  try {
++    const r = (
++      await api().post<any>(`/sales/${a.saleId}/edit`, {
++        items: a.items.map((i) => ({ product_id: i.product_id, quantity: i.quantity, unit_price: i.unit_price.toFixed(2) })),
++        discount: a.discount.toFixed(2),
++        extra_paid: a.extraPaid.toFixed(2),
++        extra_method: apiMethod(a.extraMethod),
++        ...(a.reason ? { reason: a.reason } : {}),
++        expected_updated_at: a.expectedUpdatedAt,
++        expected_paid: a.expectedPaid.toFixed(2),
++      })
++    ).data
++    return { total: n(r.total), balance_due: n(r.balance_due), refund_due: n(r.refund_due), extra_paid: n(r.extra_paid) }
++  } catch (e) {
++    throw toError(e)
++  }
 +}
 -- 
 2.43.0
