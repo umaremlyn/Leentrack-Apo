@@ -1,7 +1,7 @@
 From 9ce661e6cbfdf4b85ed1c5791caed58419d0ab6d Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 11 Nov 2026 15:01:07 +0000
-Subject: [PATCH 1/2] feat(api-mode): optional LeenTrack PHP API backend behind
+Subject: [PATCH 1/3] feat(api-mode): optional LeenTrack PHP API backend behind
  NEXT_PUBLIC_API_BASE_URL (inventory slice)
 
 Build-time switch (lib/api/mode.ts): with NEXT_PUBLIC_API_BASE_URL unset the app is exactly the existing Supabase app
@@ -1507,7 +1507,7 @@ index bc20cf5..5145fd2 100644
 From fb5d20f866b1ccbfdf28acdc7e37dc04d6798856 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 11 Nov 2026 15:04:19 +0000
-Subject: [PATCH 2/2] fix(api-mode): cross-tab lock around refresh/resume
+Subject: [PATCH 2/3] fix(api-mode): cross-tab lock around refresh/resume
 
 The API revokes a session whose rotated refresh token is used twice, so two tabs refreshing at the same moment could sign the
 person out. Refresh and resume now run under a Web Locks lock and read the refresh token inside it.
@@ -1668,6 +1668,555 @@ index 5145fd2..f972e25 100644
 +    ".next"
 +  ]
  }
+-- 
+2.43.0
+
+
+From db16e2bb330ef4ddcb45aaacea18c09562c392a5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 16 Nov 2026 11:27:40 +0000
+Subject: [PATCH 3/3] feat(api-mode): categories and customers (+ loyalty
+ settings hook) on the PHP API
+
+lib/data/categories.ts and lib/data/customers.ts hold the original Supabase queries (legacy) and the API implementations;
+the pages call the data layer. Routes /categories and /customers join MIGRATED_ROUTES.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AfTmFoA3hZx1abuSoduadP
+---
+ app/categories/page.tsx       |  57 +++----------
+ app/customers/page.tsx        |  69 +++++----------
+ hooks/use-loyalty-settings.ts |  18 ++++
+ lib/api/mode.ts               |   2 +-
+ lib/data/categories.ts        |  83 ++++++++++++++++++
+ lib/data/customers.ts         | 154 ++++++++++++++++++++++++++++++++++
+ 6 files changed, 288 insertions(+), 95 deletions(-)
+ create mode 100644 lib/data/categories.ts
+ create mode 100644 lib/data/customers.ts
+
+diff --git a/app/categories/page.tsx b/app/categories/page.tsx
+index ddbb46b..d73237a 100644
+--- a/app/categories/page.tsx
++++ b/app/categories/page.tsx
+@@ -13,7 +13,7 @@ import {
+ } from "@/components/ui/dialog"
+ import { Textarea } from "@/components/ui/textarea"
+ import { Label } from "@/components/ui/label"
+-import { supabase } from "@/lib/supabase"
++import { listCategoriesWithCounts, saveCategory, deleteCategory, type CategoryRow } from "@/lib/data/categories"
+ import { useAuth } from "@/contexts/auth-context"
+ import { useBusiness } from "@/contexts/business-context"
+ import {
+@@ -23,16 +23,7 @@ import {
+ import { ProtectedRoute } from "@/components/protected-route"
+ import PageHeader from "@/components/page-header"
+ 
+-interface Category {
+-  id: string
+-  business_id: string
+-  name: string
+-  description: string | null
+-  user_id: string | null
+-  created_at: string
+-  updated_at: string
+-  product_count?: number
+-}
++type Category = CategoryRow
+ 
+ const CARD_COLORS = [
+   { bg: "bg-blue-50",   border: "border-blue-100",   icon: "bg-blue-100 text-blue-600",   badge: "bg-blue-100 text-blue-700"   },
+@@ -81,19 +72,7 @@ function CategoriesPageContent() {
+     if (!user || !business) return
+     try {
+       setLoading(true)
+-      const { data, error } = await supabase
+-        .from("categories").select("*")
+-        .eq("business_id", business.id).order("name")
+-      if (error) throw error
+-
+-      const withCounts = await Promise.all(
+-        (data || []).map(async (cat) => {
+-          const { count } = await supabase
+-            .from("products").select("*", { count: "exact", head: true })
+-            .eq("category_id", cat.id).eq("business_id", business.id)
+-          return { ...cat, product_count: count || 0 }
+-        })
+-      )
++      const withCounts = await listCategoriesWithCounts(business.id)
+       setCategories(withCounts)
+     } catch (err: any) {
+       setError("Failed to fetch categories: " + err.message)
+@@ -108,24 +87,12 @@ function CategoriesPageContent() {
+     setError("")
+     setSubmitting(true)
+     try {
+-      const payload = {
+-        name: formData.name,
+-        description: formData.description || null,
+-        user_id: user.id,
+-        business_id: business.id,
+-        updated_at: new Date().toISOString(),
+-      }
+-      if (editingCategory) {
+-        const { error } = await supabase.from("categories").update(payload)
+-          .eq("id", editingCategory.id).eq("business_id", business.id)
+-        if (error) throw error
+-        setIsEditDialogOpen(false)
+-      } else {
+-        const { error } = await supabase.from("categories")
+-          .insert([{ ...payload, created_at: new Date().toISOString() }])
+-        if (error) throw error
+-        setIsAddDialogOpen(false)
+-      }
++      await saveCategory(
++        { name: formData.name, description: formData.description || null },
++        { businessId: business.id, userId: user.id, editingId: editingCategory?.id ?? null },
++      )
++      if (editingCategory) setIsEditDialogOpen(false)
++      else setIsAddDialogOpen(false)
+       resetForm()
+       await fetchCategories()
+     } catch (err: any) {
+@@ -139,11 +106,7 @@ function CategoriesPageContent() {
+     if (!user || !business) return
+     if (!confirm(`Delete "${name}"? Products in this category will become uncategorized.`)) return
+     try {
+-      await supabase.from("products").update({ category_id: null })
+-        .eq("category_id", categoryId).eq("business_id", business.id)
+-      const { error } = await supabase.from("categories").delete()
+-        .eq("id", categoryId).eq("business_id", business.id)
+-      if (error) throw error
++      await deleteCategory(categoryId, business.id)
+       await fetchCategories()
+     } catch (err: any) {
+       setError("Failed to delete category: " + err.message)
+diff --git a/app/customers/page.tsx b/app/customers/page.tsx
+index 546d8c5..dd29c57 100644
+--- a/app/customers/page.tsx
++++ b/app/customers/page.tsx
+@@ -15,7 +15,7 @@ import {
+   DialogTitle,
+ } from "@/components/ui/dialog"
+ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+-import { supabase } from "@/lib/supabase"
++import { listCustomers, listGroups, saveCustomer, createGroup, deleteCustomer, customerHistory } from "@/lib/data/customers"
+ import { useAuth } from "@/contexts/auth-context"
+ import { useBusiness } from "@/contexts/business-context"
+ import {
+@@ -138,12 +138,7 @@ function CustomersPageContent() {
+ 
+   const fetchCustomers = async () => {
+     try {
+-      const { data, error } = await supabase
+-        .from("customers")
+-        .select(`*, customer_groups:customer_group_id(name, discount_percentage)`)
+-        .eq("business_id", business?.id)
+-        .order("created_at", { ascending: false })
+-      if (error) throw error
++      const data = await listCustomers(business?.id as string)
+       setCustomers(data || [])
+     } catch {
+       setError("Failed to fetch customers")
+@@ -154,10 +149,7 @@ function CustomersPageContent() {
+ 
+   const fetchCustomerGroups = async () => {
+     try {
+-      const { data, error } = await supabase
+-        .from("customer_groups").select("*")
+-        .eq("business_id", business?.id).order("name")
+-      if (error) throw error
++      const data = await listGroups(business?.id as string)
+       setCustomerGroups(data || [])
+     } catch {
+       console.error("Error fetching customer groups")
+@@ -168,25 +160,19 @@ function CustomersPageContent() {
+     e.preventDefault()
+     setError("")
+     try {
+-      const customerData = {
+-        name: formData.name,
+-        email: formData.email || null,
+-        phone: formData.phone || null,
+-        address: formData.address || null,
+-        notes: formData.notes || null,
+-        customer_group_id: formData.group_id || null,   // production column name
+-        user_id: user?.id,
+-        business_id: business?.id,
+-      }
+-      if (editingCustomer) {
+-        const { error } = await supabase.from("customers").update(customerData).eq("id", editingCustomer.id)
+-        if (error) throw error
+-        setIsEditDialogOpen(false)
+-      } else {
+-        const { error } = await supabase.from("customers").insert([customerData])
+-        if (error) throw error
+-        setIsAddDialogOpen(false)
+-      }
++      await saveCustomer(
++        {
++          name: formData.name,
++          email: formData.email || null,
++          phone: formData.phone || null,
++          address: formData.address || null,
++          notes: formData.notes || null,
++          group_id: formData.group_id || null,
++        },
++        { businessId: business?.id as string, userId: user?.id as string, editingId: editingCustomer?.id ?? null },
++      )
++      if (editingCustomer) setIsEditDialogOpen(false)
++      else setIsAddDialogOpen(false)
+       resetForm()
+       fetchCustomers()
+     } catch (err: any) {
+@@ -198,14 +184,10 @@ function CustomersPageContent() {
+     e.preventDefault()
+     setError("")
+     try {
+-      const { error } = await supabase.from("customer_groups").insert([{
+-        name: groupFormData.name,
+-        description: groupFormData.description || null,
+-        discount_percentage: parseFloat(groupFormData.discount_percentage) || 0,
+-        user_id: user?.id,
+-        business_id: business?.id,
+-      }])
+-      if (error) throw error
++      await createGroup(
++        { name: groupFormData.name, description: groupFormData.description || null, discount_percentage: parseFloat(groupFormData.discount_percentage) || 0 },
++        { businessId: business?.id as string, userId: user?.id as string },
++      )
+       setIsGroupDialogOpen(false)
+       resetGroupForm()
+       fetchCustomerGroups()
+@@ -230,9 +212,7 @@ function CustomersPageContent() {
+   const handleDelete = async (customerId: string) => {
+     if (!confirm("Are you sure you want to delete this customer?")) return
+     try {
+-      const { error } = await supabase.from("customers").delete()
+-        .eq("id", customerId).eq("business_id", business?.id!)
+-      if (error) throw error
++      await deleteCustomer(customerId, business?.id as string)
+       fetchCustomers()
+     } catch {
+       setError("Failed to delete customer")
+@@ -792,12 +772,7 @@ function CustomerDetailsDialog({
+ 
+   const fetchCustomerDetails = async () => {
+     try {
+-      const [{ data: sales }, { data: transactions }] = await Promise.all([
+-        supabase.from("sales").select("*").eq("customer_id", customer.id)
+-          .order("created_at", { ascending: false }).limit(10),
+-        supabase.from("loyalty_ledger").select("id, kind, points, balance_after, note, created_at").eq("customer_id", customer.id)
+-          .order("seq", { ascending: false }).limit(20),
+-      ])
++      const { sales, ledger: transactions } = await customerHistory(customer.id)
+       setPurchaseHistory(sales || [])
+       setLoyaltyHistory(transactions || [])
+     } catch {
+diff --git a/hooks/use-loyalty-settings.ts b/hooks/use-loyalty-settings.ts
+index 3c11289..93e415e 100644
+--- a/hooks/use-loyalty-settings.ts
++++ b/hooks/use-loyalty-settings.ts
+@@ -2,6 +2,7 @@
+ 
+ import { useCallback, useEffect, useState } from "react"
+ import { supabase } from "@/lib/supabase"
++import { api, isApiMode } from "@/lib/api"
+ 
+ export interface LoyaltySettings { enabled: boolean; spendPerPoint: number; pointValue: number }
+ export const DEFAULT_LOYALTY: LoyaltySettings = { enabled: true, spendPerPoint: 10000, pointValue: 100 }
+@@ -21,6 +22,13 @@ export function useLoyaltySettings(businessId: string | undefined) {
+   const load = useCallback(async () => {
+     if (!businessId) { setLoading(false); return }
+     try {
++      if (isApiMode()) {
++        const r = await api().get<any>(`/businesses/${businessId}/loyalty-settings`)
++        const s: LoyaltySettings = { enabled: Boolean(r.data.enabled), spendPerPoint: Number(r.data.spend_per_point) || DEFAULT_LOYALTY.spendPerPoint, pointValue: Number(r.data.point_value) }
++        cache.set(businessId, { settings: s, available: true })
++        setSettings(s); setAvailable(true)
++        return
++      }
+       const { data, error } = await supabase
+         .from("loyalty_settings")
+         .select("enabled, spend_per_point, point_value")
+@@ -44,6 +52,16 @@ export function useLoyaltySettings(businessId: string | undefined) {
+   /** Owner only (the database refuses anyone else). */
+   const save = useCallback(async (next: LoyaltySettings): Promise<{ error?: string }> => {
+     if (!businessId) return { error: "No business selected." }
++    if (isApiMode()) {
++      try {
++        await api().put(`/businesses/${businessId}/loyalty-settings`, { enabled: next.enabled, spend_per_point: next.spendPerPoint.toFixed(2), point_value: next.pointValue.toFixed(2) })
++      } catch (e: any) {
++        return { error: e?.message || "Could not save." }
++      }
++      cache.set(businessId, { settings: next, available: true })
++      setSettings(next); setAvailable(true)
++      return {}
++    }
+     const { error } = await supabase.from("loyalty_settings").upsert(
+       { business_id: businessId, enabled: next.enabled, spend_per_point: next.spendPerPoint, point_value: next.pointValue },
+       { onConflict: "business_id" },
+diff --git a/lib/api/mode.ts b/lib/api/mode.ts
+index fd38fc9..1284004 100644
+--- a/lib/api/mode.ts
++++ b/lib/api/mode.ts
+@@ -14,7 +14,7 @@ export function isApiMode(): boolean {
+  * Screens that have been moved onto the API. In API mode every other protected screen shows a notice instead of silently calling a
+  * backend that does not exist for it. Grow this list as pages move (docs/16 in the rebuild repository tracks the order).
+  */
+-export const MIGRATED_ROUTES: readonly string[] = ["/inventory"]
++export const MIGRATED_ROUTES: readonly string[] = ["/inventory", "/categories", "/customers"]
+ 
+ export function isRouteMigrated(pathname: string | null | undefined): boolean {
+   if (!pathname) return false
+diff --git a/lib/data/categories.ts b/lib/data/categories.ts
+new file mode 100644
+index 0000000..2324041
+--- /dev/null
++++ b/lib/data/categories.ts
+@@ -0,0 +1,83 @@
++/** Categories page data access. legacy = the original Supabase queries, unchanged; api = the LeenTrack PHP API. */
++import { supabase } from "@/lib/supabase"
++import { api, fetchAll, isApiMode, ApiError } from "@/lib/api"
++
++export interface CategoryRow {
++  id: string
++  business_id: string
++  name: string
++  description: string | null
++  user_id: string | null
++  created_at: string
++  updated_at: string
++  product_count?: number
++}
++
++function toError(e: unknown): Error {
++  if (e instanceof ApiError) {
++    const first = Object.values(e.fields)[0]?.[0]
++    return new Error(first ?? (e.isNetwork ? "Network error. Please check your connection." : e.message))
++  }
++  return e instanceof Error ? e : new Error("Something went wrong.")
++}
++
++export async function listCategoriesWithCounts(businessId: string): Promise<CategoryRow[]> {
++  if (isApiMode()) {
++    try {
++      const rows = await fetchAll<any>(api(), "/categories")
++      return rows
++        .map((c) => ({
++          id: c.id,
++          business_id: businessId,
++          name: c.name,
++          description: c.description ?? null,
++          user_id: null,
++          created_at: c.created_at ?? "",
++          updated_at: c.created_at ?? "",
++          product_count: Number(c.product_count ?? 0),
++        }))
++        .sort((a, b) => a.name.localeCompare(b.name))
++    } catch (e) {
++      throw toError(e)
++    }
++  }
++  const { data, error } = await supabase.from("categories").select("*").eq("business_id", businessId).order("name")
++  if (error) throw error
++  return Promise.all(
++    (data || []).map(async (cat) => {
++      const { count } = await supabase.from("products").select("*", { count: "exact", head: true }).eq("category_id", cat.id).eq("business_id", businessId)
++      return { ...cat, product_count: count || 0 }
++    }),
++  )
++}
++
++export async function saveCategory(input: { name: string; description: string | null }, ctx: { businessId: string; userId: string; editingId?: string | null }): Promise<void> {
++  if (isApiMode()) {
++    try {
++      if (ctx.editingId) await api().patch(`/categories/${ctx.editingId}`, { name: input.name, description: input.description })
++      else await api().post("/categories", { name: input.name, description: input.description })
++    } catch (e) {
++      throw toError(e)
++    }
++    return
++  }
++  const payload = { ...input, user_id: ctx.userId, business_id: ctx.businessId, updated_at: new Date().toISOString() }
++  if (ctx.editingId) {
++    const { error } = await supabase.from("categories").update(payload).eq("id", ctx.editingId).eq("business_id", ctx.businessId)
++    if (error) throw error
++  } else {
++    const { error } = await supabase.from("categories").insert([{ ...payload, created_at: new Date().toISOString() }])
++    if (error) throw error
++  }
++}
++
++/** Products in the category are kept and become uncategorised (the API does this itself; legacy does it in two steps as before). */
++export async function deleteCategory(id: string, businessId: string): Promise<void> {
++  if (isApiMode()) {
++    try { await api().delete(`/categories/${id}`) } catch (e) { throw toError(e) }
++    return
++  }
++  await supabase.from("products").update({ category_id: null }).eq("category_id", id).eq("business_id", businessId)
++  const { error } = await supabase.from("categories").delete().eq("id", id).eq("business_id", businessId)
++  if (error) throw error
++}
+diff --git a/lib/data/customers.ts b/lib/data/customers.ts
+new file mode 100644
+index 0000000..00b8030
+--- /dev/null
++++ b/lib/data/customers.ts
+@@ -0,0 +1,154 @@
++/** Customers, customer groups and loyalty history. legacy = the original Supabase queries, unchanged; api = the LeenTrack PHP API. */
++import { supabase } from "@/lib/supabase"
++import { api, fetchAll, isApiMode, ApiError } from "@/lib/api"
++
++export interface CustomerRow {
++  id: string
++  name: string
++  email: string | null
++  phone: string | null
++  address: string | null
++  notes: string | null
++  loyalty_points: number
++  total_spent?: number | string | null
++  visit_count?: number
++  last_visit?: string | null
++  customer_group_id: string | null
++  created_at: string
++  customer_groups?: { name: string; discount_percentage: number }
++}
++
++export interface GroupRow {
++  id: string
++  name: string
++  description: string | null
++  discount_percentage: number
++}
++
++export interface CustomerInput {
++  name: string
++  email: string | null
++  phone: string | null
++  address: string | null
++  notes: string | null
++  group_id: string | null
++}
++
++function toError(e: unknown): Error {
++  if (e instanceof ApiError) {
++    const first = Object.values(e.fields)[0]?.[0]
++    return new Error(first ?? (e.isNetwork ? "Network error. Please check your connection." : e.message))
++  }
++  return e instanceof Error ? e : new Error("Something went wrong.")
++}
++
++export function toLegacyCustomer(c: any): CustomerRow {
++  return {
++    id: c.id,
++    name: c.name,
++    email: c.email ?? null,
++    phone: c.phone ?? null,
++    address: c.address ?? null,
++    notes: c.notes ?? null,
++    loyalty_points: Number(c.loyalty_points ?? 0),
++    total_spent: c.total_spent ?? 0,
++    visit_count: Number(c.visit_count ?? 0),
++    last_visit: c.last_visit ?? null,
++    customer_group_id: c.group_id ?? null,
++    created_at: c.created_at ?? "",
++    ...(c.group ? { customer_groups: { name: c.group.name, discount_percentage: Number(c.group.discount_percentage ?? 0) } } : {}),
++  }
++}
++
++export async function listCustomers(businessId: string): Promise<CustomerRow[]> {
++  if (isApiMode()) {
++    try {
++      const rows = await fetchAll<any>(api(), "/customers")
++      return rows.map(toLegacyCustomer).sort((a, b) => b.created_at.localeCompare(a.created_at))
++    } catch (e) { throw toError(e) }
++  }
++  const { data, error } = await supabase
++    .from("customers")
++    .select(`*, customer_groups:customer_group_id(name, discount_percentage)`)
++    .eq("business_id", businessId)
++    .order("created_at", { ascending: false })
++  if (error) throw error
++  return (data as CustomerRow[]) || []
++}
++
++export async function listGroups(businessId: string): Promise<GroupRow[]> {
++  if (isApiMode()) {
++    try {
++      const rows = await fetchAll<any>(api(), "/customer-groups")
++      return rows.map((g) => ({ id: g.id, name: g.name, description: g.description ?? null, discount_percentage: Number(g.discount_percentage ?? 0) })).sort((a, b) => a.name.localeCompare(b.name))
++    } catch (e) { throw toError(e) }
++  }
++  const { data, error } = await supabase.from("customer_groups").select("*").eq("business_id", businessId).order("name")
++  if (error) throw error
++  return (data as GroupRow[]) || []
++}
++
++export async function saveCustomer(input: CustomerInput, ctx: { businessId: string; userId: string; editingId?: string | null }): Promise<void> {
++  if (isApiMode()) {
++    try {
++      const body = { name: input.name, email: input.email, phone: input.phone, address: input.address, notes: input.notes, group_id: input.group_id }
++      if (ctx.editingId) await api().patch(`/customers/${ctx.editingId}`, body)
++      else await api().post("/customers", body)
++    } catch (e) { throw toError(e) }
++    return
++  }
++  const customerData = {
++    name: input.name,
++    email: input.email,
++    phone: input.phone,
++    address: input.address,
++    notes: input.notes,
++    customer_group_id: input.group_id,
++    user_id: ctx.userId,
++    business_id: ctx.businessId,
++  }
++  if (ctx.editingId) {
++    const { error } = await supabase.from("customers").update(customerData).eq("id", ctx.editingId)
++    if (error) throw error
++  } else {
++    const { error } = await supabase.from("customers").insert([customerData])
++    if (error) throw error
++  }
++}
++
++export async function createGroup(input: { name: string; description: string | null; discount_percentage: number }, ctx: { businessId: string; userId: string }): Promise<void> {
++  if (isApiMode()) {
++    try { await api().post("/customer-groups", { name: input.name, description: input.description, discount_percentage: input.discount_percentage.toFixed(2) }) } catch (e) { throw toError(e) }
++    return
++  }
++  const { error } = await supabase.from("customer_groups").insert([{ ...input, user_id: ctx.userId, business_id: ctx.businessId }])
++  if (error) throw error
++}
++
++/** API mode archives (sales history keeps the name); legacy keeps the original hard delete. */
++export async function deleteCustomer(id: string, businessId: string): Promise<void> {
++  if (isApiMode()) {
++    try { await api().delete(`/customers/${id}`) } catch (e) { throw toError(e) }
++    return
++  }
++  const { error } = await supabase.from("customers").delete().eq("id", id).eq("business_id", businessId)
++  if (error) throw error
++}
++
++/** The customer dialog: the last 10 sales and the last 20 loyalty movements. */
++export async function customerHistory(customerId: string): Promise<{ sales: any[]; ledger: any[] }> {
++  if (isApiMode()) {
++    try {
++      const [s, l] = await Promise.all([
++        api().get<any[]>(`/customers/${customerId}/sales`, { per_page: 10 }),
++        api().get<any[]>(`/customers/${customerId}/loyalty-ledger`, { per_page: 20 }),
++      ])
++      return { sales: s.data, ledger: l.data }
++    } catch (e) { throw toError(e) }
++  }
++  const [{ data: sales }, { data: ledger }] = await Promise.all([
++    supabase.from("sales").select("*").eq("customer_id", customerId).order("created_at", { ascending: false }).limit(10),
++    supabase.from("loyalty_ledger").select("id, kind, points, balance_after, note, created_at").eq("customer_id", customerId).order("seq", { ascending: false }).limit(20),
++  ])
++  return { sales: sales || [], ledger: ledger || [] }
++}
 -- 
 2.43.0
 

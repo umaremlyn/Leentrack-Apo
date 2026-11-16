@@ -85,6 +85,7 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
 * `tools/e2e/run-web.sh <Track>` — node unit tests of `lib/api/client.ts` (17 tests: headers, query encoding, single-flight refresh, single-flight resume, offline ≠ signed-out, two-tab lock with a control test that proves the collision without it) **plus one test against the real PHP API** (register → sign in → products → forced token expiry → refresh → sign out).
 * `tools/e2e/run-web-browser.sh <Track> [scripts…]` — starts the PHP API + the Next.js dev server in API mode and drives **real headless Chromium** (Playwright):
   * `tools/e2e/web/inventory.mjs`: wrong password wording → sign in → add a product → **reload keeps the session** → edit stock (an audited count) → archive → asserts **0 Supabase requests** and that the only failing API call is the deliberate wrong password.
+  * `tools/e2e/web/catalogue.mjs`: categories (add, product count, delete keeps the product uncategorised) and customers (create group + customer in it, a sale made online appears in the details dialog with the **server's** group discount applied — ₦90.00 for ₦100 at 10% —, edit, delete archives and keeps the sale history).
   * `tools/e2e/web/auth.mjs`: real sign-up form → "Check your email" → sign in → an unmigrated screen shows the notice → migrated screen shows the signed-in person → sign out clears the tokens and a protected page redirects to sign-in.
 * `next build` in **both** modes (legacy and API) compiles; `tsc --noEmit` is clean.
 
@@ -109,8 +110,8 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
 | 0 | Foundation: client, providers, mode switch, route guard, test harness | — | ✅ done, tested |
 | 1 | Auth shell: sign-in, sign-up, sign-out, session restore | login, register | ✅ (browser-tested) |
 | 2 | Inventory | inventory (+ low-stock banner) | ✅ (browser-tested) |
-| 3 | Categories | categories | next |
-| 4 | Customers + groups + loyalty | customers, loyalty hook | |
+| 3 | Categories | categories | ✅ (browser-tested) |
+| 4 | Customers + groups + loyalty settings | customers, loyalty hook | ✅ (browser-tested; the POS customer picker moves with POS) |
 | 5 | POS (+ decision on offline in the browser) | pos, payment modal, customer select | |
 | 6 | Sales, credit, expenses | sales, credit, expenses | |
 | 7 | Dashboard, profit, reports | dashboard, profit, reports | |
@@ -120,7 +121,7 @@ Counts are call sites of `.from("table")`; "DB functions" are `.rpc(...)`.
 Estimate: modules 3–10 are each a session of work with the same pattern (data layer + adapter + browser test).
 
 ## 10. Not done / not verified
-* Only **inventory** and the **auth shell** are migrated; everything else shows a notice in API mode.
+* Only the **auth shell, inventory, categories and customers** are migrated; everything else shows a notice in API mode.
 * The sign-up form's password hint and the e-mail verification screens still describe the Supabase flow.
 * Not tested on a phone-sized viewport, in Safari/Firefox, or against `api.example.com` (that server was returning HTTP 500 when last checked).
 * No visual review beyond one screenshot of the Inventory page running on the new API.
