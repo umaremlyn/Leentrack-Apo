@@ -374,4 +374,43 @@ void main() {
     await owner.send('DELETE', '/staff/${inv['id']}');
     expect(((await owner.get('/staff')).data as List).cast<Map<String, dynamic>>().where((s) => s['id'] == inv['id'] && s['status'] != 'removed'), isEmpty);
   });
+
+  test('product form: the exact bodies the app sends are accepted; stock changes only by adjustment; archive and business type work', () async {
+    await engine.run();
+    final cat = await data(owner.post('/categories', body: {'name': 'Fabrics'}));
+    final created = await data(owner.post('/products', body: {'name': 'Ankara fabric', 'item_type': 'product', 'selling_price': '4500.00', 'cost_price': '3000.50', 'category_id': cat['id'], 'reorder_level': 5, 'stock_quantity': 12}));
+    final id = created['id'] as String;
+    await engine.run();
+    expect(db.product(id)!['selling_price'], 450000);
+    expect(db.product(id)!['cost_price'], 300050);
+    expect(db.available(id, locationId), 12, reason: 'opening stock arrives as stock, once');
+
+    // an edit the way the form sends it: cleared optional fields are explicit nulls, stock is not part of it
+    await owner.send('PATCH', '/products/$id', body: {'name': 'Ankara fabric (blue)', 'item_type': 'product', 'selling_price': '4800.00', 'cost_price': '3000.50', 'category_id': null, 'sku': null, 'description': null, 'barcode': null, 'reorder_level': 3});
+    await engine.run();
+    expect(db.product(id)!['name'], 'Ankara fabric (blue)');
+    expect(db.product(id)!['selling_price'], 480000);
+    expect(db.available(id, locationId), 12, reason: 'editing never touches stock');
+
+    // typing over stock is refused by the server; the adjustment is the only way and records a reason
+    await expectLater(owner.send('PATCH', '/products/$id', body: {'stock_quantity': 99}), throwsA(isA<ApiException>().having((e) => e.status, 'status', 422)));
+    await owner.post('/stock/adjustments', body: {'product_id': id, 'location_id': locationId, 'new_quantity': 9, 'reason': 'count'});
+    await engine.run();
+    expect(db.available(id, locationId), 9);
+
+    // a service has no stock and no barcode
+    final svc = await data(owner.post('/products', body: {'name': 'Hemming', 'item_type': 'service', 'selling_price': '2000.00'}));
+    await engine.run();
+    expect(db.product(svc['id'] as String)!['item_type'], 'service');
+
+    // archive hides it from the device
+    await owner.send('DELETE', '/products/$id');
+    await engine.run();
+    expect(db.products().map((p) => p['name']), isNot(contains('Ankara fabric (blue)')));
+
+    // the business type is stored and comes back with the person's memberships
+    await owner.send('PATCH', '/businesses/$bid', body: {'business_type': 'tailoring'});
+    final me = await data(owner.get('/me', query: null));
+    expect((me['memberships'] as List).cast<Map<String, dynamic>>().firstWhere((m) => m['business_id'] == bid)['business_type'], 'tailoring');
+  });
 }

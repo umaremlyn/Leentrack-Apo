@@ -64,7 +64,7 @@ final class TenantRepository
     /** @return list<array<string,mixed>> */
     public function membershipsOf(string $userId): array
     {
-        $st = $this->pdo->prepare("SELECT m.id AS member_id, m.role, b.id AS business_id, b.name, b.currency, b.plan, b.plan_status, b.plan_expiry
+        $st = $this->pdo->prepare("SELECT m.id AS member_id, m.role, b.id AS business_id, b.name, b.business_type, b.currency, b.plan, b.plan_status, b.plan_expiry
             FROM business_members m JOIN businesses b ON b.id = m.business_id AND b.deleted_at IS NULL
             WHERE m.user_id = ? AND m.status = 'active' ORDER BY b.created_at");
         $st->execute([$userId]);

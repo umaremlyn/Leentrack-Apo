@@ -35,6 +35,9 @@ class FakeServer implements HttpClientAdapter {
   final settingsCalls = <String>[];
   bool otherSessionAlive = true;
   bool twoOutlets = false;
+  String? businessType = 'general_store';
+  final bizPatches = <Map<String, dynamic>>[];
+  final productPosts = <Map<String, dynamic>>[];
   String trStatus = 'pending';
   final trCalls = <String>[];
   Map<String, dynamic>? trReceive;
@@ -53,7 +56,7 @@ class FakeServer implements HttpClientAdapter {
           'access_token': 'a1',
           'refresh_token': 'r1',
           'user': {'id': 'u1', 'email': 'ada@x.com', 'full_name': 'Ada', 'must_change_password': false},
-          'memberships': [{'business_id': 'b1', 'name': 'Shop One', 'role': role, 'currency': 'NGN'}],
+          'memberships': [{'business_id': 'b1', 'name': 'Shop One', 'role': role, 'currency': 'NGN', 'business_type': businessType}],
         });
       case '/sync/push':
         final ops = ((o.data as Map)['operations'] as List).cast<Map<String, dynamic>>();
@@ -100,8 +103,23 @@ class FakeServer implements HttpClientAdapter {
         trStatus = 'completed';
         return _ok({});
       case '/businesses/b1':
-        if (o.method == 'PATCH') settingsCalls.add('biz:${jsonEncode(o.data)}');
+        if (o.method == 'PATCH') {
+          settingsCalls.add('biz:${jsonEncode(o.data)}');
+          bizPatches.add(Map<String, dynamic>.from(o.data as Map));
+        }
         return _ok({'id': 'b1', 'name': 'Shop One', 'currency': 'NGN', 'tax_rate': '0.00', 'effective_plan': 'free'});
+      case '/categories':
+        if (o.method == 'POST') return _ok({'id': 'c-new', 'name': (o.data as Map)['name']});
+        return _ok([{'id': 'c1', 'name': 'Drinks'}]);
+      case '/products':
+        productPosts.add(Map<String, dynamic>.from(o.data as Map));
+        return _ok({'id': 'p-new', ...(o.data as Map)});
+      case '/products/pa':
+        if (o.method == 'PATCH') productPosts.add({'patch': o.data});
+        return _ok({'id': 'pa', 'name': 'Soap', 'item_type': 'product', 'selling_price': '100.00', 'cost_price': '60.00', 'sku': null, 'barcode': null, 'description': null, 'category_id': null, 'reorder_level': 5});
+      case '/stock/adjustments':
+        productPosts.add({'adjust': o.data});
+        return _ok({'quantity_after': (o.data as Map)['new_quantity']});
       case '/businesses/b1/loyalty-settings':
         if (o.method == 'PUT') settingsCalls.add('loyalty:${jsonEncode(o.data)}');
         return _ok({'enabled': false, 'spend_per_point': '10000.00', 'point_value': '100.00', 'is_default': true});
@@ -227,9 +245,10 @@ class FakeServer implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-Future<(FakeServer, ProviderContainer)> boot(WidgetTester t, {String role = 'cashier', List<Override> extra = const [], bool twoOutlets = false}) async {
+Future<(FakeServer, ProviderContainer)> boot(WidgetTester t, {String role = 'cashier', List<Override> extra = const [], bool twoOutlets = false, String? businessType = 'general_store'}) async {
   final server = FakeServer()
     ..role = role
+    ..businessType = businessType
     ..twoOutlets = twoOutlets;
   final dio = Dio(BaseOptions(baseUrl: 'http://x', responseType: ResponseType.plain, validateStatus: (_) => true))..httpClientAdapter = server;
   final store = MemoryTokenStore();
@@ -793,5 +812,115 @@ void main() {
     await t.tap(find.byKey(const Key('nav-pos')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('pos-outlet')), findsNothing);
+  });
+
+  testWidgets('a new owner chooses the kind of business once; the menus then speak that business\'s language', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: null);
+    await signIn(t);
+    expect(find.text('What kind of business do you run?'), findsOneWidget);
+    expect(find.byKey(const Key('nav-pos')), findsNothing, reason: 'nothing else until the choice is made');
+    await t.tap(find.byKey(const Key('type-save')), warnIfMissed: false);
+    expect(server.bizPatches, isEmpty, reason: 'Continue is disabled until something is picked');
+    await t.tap(find.byKey(const Key('type-tailoring')));
+    await t.pump();
+    await t.tap(find.byKey(const Key('type-save')));
+    await t.pumpAndSettle();
+    expect(server.bizPatches, [{'business_type': 'tailoring'}]);
+    expect(find.byKey(const Key('nav-pos')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('nav-inventory')), matching: find.text('Fabrics')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('nav-purchases')), matching: find.text('Buying fabric')), findsOneWidget);
+  });
+
+  testWidgets('a service business does not see stock buying or outlets, and its add form starts as a service', (t) async {
+    await boot(t, role: 'owner', businessType: 'services');
+    await signIn(t);
+    expect(find.byKey(const Key('nav-purchases')), findsNothing);
+    expect(find.byKey(const Key('nav-locations')), findsNothing);
+    await t.tap(find.byKey(const Key('nav-inventory')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('add-product')));
+    await t.pumpAndSettle();
+    expect(find.text('Quantity in stock now'), findsNothing);
+    expect(find.text('Add service'), findsOneWidget);
+  });
+
+  testWidgets('only an owner is asked; a cashier or manager on an untyped business just works', (t) async {
+    await boot(t, role: 'manager', businessType: null);
+    await signIn(t);
+    expect(find.text('What kind of business do you run?'), findsNothing);
+    expect(find.byKey(const Key('nav-pos')), findsOneWidget);
+  });
+
+  testWidgets('on a phone every screen is reachable: four on the bar, the rest under More', (t) async {
+    await boot(t, role: 'owner');
+    t.view.physicalSize = const Size(400, 800);
+    await signIn(t);
+    expect(find.byKey(const Key('nav-more')), findsOneWidget);
+    await t.tap(find.byKey(const Key('nav-more')));
+    await t.pumpAndSettle();
+    for (final id in ['credit', 'customers', 'profit', 'expenses', 'reports', 'staff', 'locations', 'purchases']) {
+      expect(find.byKey(Key('more-$id')), findsOneWidget, reason: id);
+    }
+    await t.tap(find.byKey(const Key('more-customers')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('add-customer')), findsOneWidget);
+  });
+
+  testWidgets('a cashier on a phone has three screens and no More', (t) async {
+    await boot(t, role: 'cashier');
+    t.view.physicalSize = const Size(400, 800);
+    await signIn(t);
+    expect(find.byKey(const Key('nav-more')), findsNothing);
+  });
+
+  testWidgets('adding a product sends exactly what was typed, prices as 2-decimal money, then returns to the list', (t) async {
+    final (server, _) = await boot(t, role: 'owner');
+    await signIn(t);
+    await t.tap(find.byKey(const Key('nav-inventory')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('add-product')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('pf-name')), 'Ankara fabric');
+    await t.enterText(find.byKey(const Key('pf-price')), '4500');
+    await t.enterText(find.byKey(const Key('pf-cost')), '3000.5');
+    await t.enterText(find.byKey(const Key('pf-opening')), '12');
+    await t.ensureVisible(find.byKey(const Key('pf-save')));
+    await t.tap(find.byKey(const Key('pf-save')));
+    await t.pumpAndSettle();
+    expect(server.productPosts.single, {'name': 'Ankara fabric', 'item_type': 'product', 'selling_price': '4500.00', 'cost_price': '3000.50', 'reorder_level': 5, 'stock_quantity': 12});
+    expect(find.byKey(const Key('add-product')), findsOneWidget, reason: 'back on the list');
+  });
+
+  testWidgets('a price that is not a number is refused on the phone, nothing is sent', (t) async {
+    final (server, _) = await boot(t, role: 'owner');
+    await signIn(t);
+    await t.tap(find.byKey(const Key('nav-inventory')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('add-product')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('pf-name')), 'Thing');
+    await t.enterText(find.byKey(const Key('pf-price')), '12abc');
+    await t.ensureVisible(find.byKey(const Key('pf-save')));
+    await t.tap(find.byKey(const Key('pf-save')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('must be a number'), findsOneWidget);
+    expect(server.productPosts, isEmpty);
+  });
+
+  testWidgets('stock is changed only through "Adjust stock" with a reason, never by typing over it', (t) async {
+    final (server, _) = await boot(t, role: 'owner');
+    await signIn(t);
+    await t.tap(find.byKey(const Key('nav-inventory')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('stock-pa')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('pf-opening')), findsNothing, reason: 'no free stock field when editing');
+    await t.tap(find.byKey(const Key('pf-adjust')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('adj-qty')), '9');
+    await t.tap(find.byKey(const Key('adj-save')));
+    await t.pumpAndSettle();
+    final adj = server.productPosts.single['adjust'] as Map;
+    expect([adj['product_id'], adj['location_id'], adj['new_quantity'], adj['reason']], ['pa', 'L', 9, 'count']);
   });
 }

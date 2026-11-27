@@ -259,6 +259,7 @@ final class AuthTest extends ApiTestCase
         [$s, $j, $res] = $this->call('GET', '/me', null, $o['token']);
         $this->assertSame(200, $s);
         $this->assertSame('owner', $j['data']['memberships'][0]['role']);
+        $this->assertArrayHasKey('business_type', $j['data']['memberships'][0]);   // the apps tailor their screens to it
         $this->assertContains('staff.manage', $j['data']['memberships'][0]['permissions']);
         $this->assertFalse($j['data']['user']['is_platform_admin']);
         $body = str_replace('must_change_password', '', strtolower($res->body));      // a boolean flag, not a secret

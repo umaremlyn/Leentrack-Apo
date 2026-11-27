@@ -368,3 +368,11 @@ G-01 schema-only dump · G-02 data + `auth.users` export (only when ready for re
 
 ## Exact next task
 Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or start Phase 7) — see Session 19 report.
+
+
+## Session 31 — phone app completed for first test; Leenco staging server; business types
+* **Leenco server**: staging API live at https://track-api.leenc0.com (docs/17). Owner account created with `bin/create-account.php`.
+* **Found by the owner's first phone test**: no More tab (G-95), read-only inventory (G-96). Fixed, plus business-type onboarding (G-97, first slice).
+* **Tests actually run**: Flutter 97 passed / 1 skipped; Flutter e2e against real PHP+MySQL 12/12 (new: product form bodies, stock only via adjustment, archive, business type round-trip); PHP full suite OK, 347 tests, 57,344 assertions.
+* **Not verified**: the new screens on a real phone (owner to test). The first PHP run after the change showed 268 errors: test-database permissions in the sandbox, not code; fixed, re-run green.
+* **Server step**: login now includes `business_type`; the Leenco server needs the new release (see docs/17 deploy steps).

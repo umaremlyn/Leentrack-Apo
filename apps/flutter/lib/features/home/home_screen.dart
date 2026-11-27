@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/business_type.dart';
 import '../../app/providers.dart';
+import '../../core/business_profile.dart';
+import '../../core/nav_destinations.dart';
 import '../../app_shell.dart';
 import '../credit/credit_screen.dart';
 import '../customers/customers_screen.dart';
@@ -10,6 +13,8 @@ import '../expenses/expenses_screen.dart';
 import '../purchases/purchases_screen.dart';
 import '../reports/reports_screen.dart';
 import '../inventory/inventory_screen.dart';
+import '../onboarding/business_type_screen.dart';
+import 'more_screen.dart';
 import '../locations/locations_screen.dart';
 import '../pos/pos_screen.dart';
 import '../sales/sales_screen.dart';
@@ -32,9 +37,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final app = ref.watch(sessionProvider);
     final w = app.work!;
+    final type = ref.watch(businessTypeProvider);
+    final profile = ref.watch(businessProfileProvider);
+    // A new owner says what kind of business this is before anything else; everyone else just gets the standard set.
+    if (w.role == 'owner' && (type == null || type.isEmpty)) return const BusinessTypeScreen(firstRun: true);
     final selected = _selected ?? 'pos';
     return AppShell(
       role: w.role,
+      profile: profile,
       selectedId: selected,
       onSelect: (id) => setState(() => _selected = id),
       body: Column(children: [
@@ -50,12 +60,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ),
         SyncBar(onOpen: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SyncScreen()))),
-        Expanded(child: _body(selected)),
+        Expanded(child: _body(selected, w.role, profile)),
       ]),
     );
   }
 
-  Widget _body(String id) => switch (id) {
+  Widget _body(String id, String role, BusinessProfile profile) => switch (id) {
+        'more' => MoreScreen(items: mobileMore(role, profile: profile), onPick: (id) => setState(() => _selected = id)),
         'pos' => const PosScreen(),
         'customers' => const CustomersScreen(),
         'inventory' => const InventoryScreen(),

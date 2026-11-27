@@ -5,12 +5,15 @@ import 'authenticated_client.dart';
 import 'token_store.dart';
 
 class Membership {
-  const Membership({required this.businessId, required this.name, required this.role, required this.currency, this.permissions = const []});
+  const Membership({required this.businessId, required this.name, required this.role, required this.currency, this.permissions = const [], this.businessType});
   final String businessId;
   final String name;
   final String role;
   final String currency;
   final List<String> permissions;
+
+  /// What kind of business this is (see core/business_profile.dart). Null until the owner has chosen.
+  final String? businessType;
 
   factory Membership.fromJson(Map<String, dynamic> j) => Membership(
         businessId: j['business_id'] as String,
@@ -18,6 +21,7 @@ class Membership {
         role: (j['role'] ?? 'cashier') as String,
         currency: (j['currency'] ?? 'NGN') as String,
         permissions: ((j['permissions'] as List?) ?? const []).map((e) => '$e').toList(),
+        businessType: (j['business_type'] as String?)?.trim().isEmpty ?? true ? null : (j['business_type'] as String).trim(),
       );
 }
 

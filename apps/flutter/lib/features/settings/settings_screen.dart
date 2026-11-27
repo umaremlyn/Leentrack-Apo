@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/business_type.dart';
 import '../../app/providers.dart';
 import '../../core/money.dart';
 import '../common/online.dart';
+import '../onboarding/business_type_screen.dart';
 
 /// Business, loyalty and alert settings (managers/owner may change them; the server enforces who) and the signed-in person's own account.
 class SettingsScreen extends ConsumerWidget {
@@ -16,6 +18,15 @@ class SettingsScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(padding: const EdgeInsets.all(12), children: [
         _BusinessCard(canEdit: w.isManager),
+        if (w.role == 'owner')
+          _card(
+            context,
+            'Business type',
+            Row(children: [
+              Expanded(child: Text(ref.watch(businessProfileProvider).label, key: const Key('biz-type-label'))),
+              TextButton(key: const Key('biz-type-change'), onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const BusinessTypeScreen())), child: const Text('Change')),
+            ]),
+          ),
         if (w.isManager) const _LoyaltyCard(),
         if (w.isManager) const _AlertsCard(),
         const _AccountCard(),

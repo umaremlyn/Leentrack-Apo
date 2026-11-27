@@ -1,31 +1,39 @@
 import 'package:flutter/material.dart';
 
 import 'core/breakpoints.dart';
+import 'core/business_profile.dart';
 import 'core/nav_destinations.dart';
 
 /// Adaptive scaffold: bottom navigation (mobile), rail (tablet), grouped sidebar (desktop).
 class AppShell extends StatelessWidget {
-  const AppShell({super.key, required this.role, required this.selectedId, required this.onSelect, required this.body});
+  const AppShell({super.key, required this.role, required this.selectedId, required this.onSelect, required this.body, this.profile});
 
   final String role;
+  final BusinessProfile? profile;
   final String selectedId;
   final ValueChanged<String> onSelect;
   final Widget body;
 
   @override
   Widget build(BuildContext context) {
-    final items = destinationsFor(role);
+    final items = destinationsFor(role, profile: profile);
     final ff = Breakpoints.ofContext(context);
     switch (ff) {
       case FormFactor.mobile:
-        final primary = mobilePrimary(role);
-        final idx = primary.indexWhere((d) => d.id == selectedId);
+        final primary = mobilePrimary(role, profile: profile);
+        final more = mobileMore(role, profile: profile);
+        final inPrimary = primary.indexWhere((d) => d.id == selectedId);
+        final moreIndex = primary.length;
+        final idx = inPrimary >= 0 ? inPrimary : (more.isNotEmpty ? moreIndex : 0);
         return Scaffold(
           body: SafeArea(child: body),
           bottomNavigationBar: NavigationBar(
-            selectedIndex: idx < 0 ? 0 : idx,
-            onDestinationSelected: (i) => onSelect(primary[i].id),
-            destinations: [for (final d in primary) NavigationDestination(icon: Icon(d.icon), label: d.label)],
+            selectedIndex: idx,
+            onDestinationSelected: (i) => onSelect(i == moreIndex && more.isNotEmpty ? 'more' : primary[i].id),
+            destinations: [
+              for (final d in primary) NavigationDestination(icon: Icon(d.icon), label: d.label),
+              if (more.isNotEmpty) const NavigationDestination(key: Key('nav-more'), icon: Icon(Icons.apps_outlined), label: 'More'),
+            ],
           ),
         );
       case FormFactor.tablet:
