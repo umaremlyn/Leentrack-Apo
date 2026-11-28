@@ -9,7 +9,7 @@ Future<void> pump(WidgetTester t, Size size, String role, {String selected = 'po
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
   await t.pumpWidget(MaterialApp(
-    home: AppShell(role: role, selectedId: selected, onSelect: (_) {}, body: const Text('BODY')),
+    home: AppShell(role: role, selectedId: selected, onSelect: (_) {}, body: const Text('BODY'), quickActions: [QuickAction('sale', 'New sale', Icons.add, () {})]),
   ));
 }
 
@@ -26,10 +26,27 @@ void main() {
     expect(destinationsFor('owner').map((d) => d.id), contains('staff'));
   });
 
-  testWidgets('mobile uses bottom navigation', (t) async {
-    await pump(t, const Size(360, 800), 'owner');
-    expect(find.byType(NavigationBar), findsOneWidget);
+  testWidgets('mobile owner: Home, Records, Money, More around a big + in the middle', (t) async {
+    await pump(t, const Size(360, 800), 'owner', selected: 'home');
+    for (final k in ['tab-home', 'tab-records', 'tab-money', 'tab-more', 'quick-add']) {
+      expect(find.byKey(Key(k)), findsOneWidget, reason: k);
+    }
     expect(find.byType(NavigationRail), findsNothing);
+  });
+
+  testWidgets('mobile cashier keeps a plain bar with all three screens', (t) async {
+    await pump(t, const Size(360, 800), 'cashier');
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byKey(const Key('quick-add')), findsNothing);
+  });
+
+  test('every screen a manager may open is inside exactly one section, so nothing is unreachable on a phone', () {
+    for (final role in ['owner', 'manager']) {
+      final inHubs = hubsFor(role).expand((h) => h.$2.map((d) => d.id)).toList();
+      final all = destinationsFor(role).map((d) => d.id).where((id) => id != 'home');
+      expect(inHubs.toSet(), all.toSet(), reason: role);
+      expect(inHubs.length, inHubs.toSet().length, reason: '$role: no screen listed twice');
+    }
   });
 
   testWidgets('tablet uses a navigation rail', (t) async {

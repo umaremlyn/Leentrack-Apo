@@ -85,7 +85,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
             Row(children: [
               Expanded(child: TextField(key: const Key('pf-price'), controller: _price, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Selling price', border: OutlineInputBorder()))),
               const SizedBox(width: 12),
-              Expanded(child: TextField(key: const Key('pf-cost'), controller: _cost, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Cost price', helperText: 'Used for profit', border: OutlineInputBorder()))),
+              Expanded(child: TextField(key: const Key('pf-cost'), controller: _cost, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Cost price (for profit)', border: OutlineInputBorder()))),
             ]),
             const SizedBox(height: 12),
             DropdownButtonFormField<String?>(

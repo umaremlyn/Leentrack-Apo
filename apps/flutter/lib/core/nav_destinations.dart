@@ -19,12 +19,13 @@ const _all = {'owner', 'manager', 'cashier'};
 const _mgr = {'owner', 'manager'};
 
 const List<NavDestination> allDestinations = [
-  NavDestination('dashboard', 'Dashboard', Icons.dashboard_outlined, 'MAIN', _mgr),
-  NavDestination('pos', 'POS', Icons.storefront_outlined, 'MAIN', _all),
-  NavDestination('inventory', 'Inventory', Icons.inventory_2_outlined, 'STOCK', _mgr),
-  NavDestination('purchases', 'Purchases', Icons.shopping_bag_outlined, 'STOCK', _mgr),
+  NavDestination('home', 'Home', Icons.home_outlined, 'MAIN', _mgr),
+  NavDestination('dashboard', 'Overview', Icons.dashboard_outlined, 'MAIN', _mgr),
+  NavDestination('pos', 'Sell', Icons.storefront_outlined, 'MAIN', _all),
+  NavDestination('inventory', 'Products', Icons.inventory_2_outlined, 'STOCK', _mgr),
+  NavDestination('purchases', 'Buying stock', Icons.shopping_bag_outlined, 'STOCK', _mgr),
   NavDestination('sales', 'Sales', Icons.receipt_long_outlined, 'SALES', _all),
-  NavDestination('credit', 'Credit Sales', Icons.menu_book_outlined, 'SALES', _mgr),
+  NavDestination('credit', 'Owed to you', Icons.menu_book_outlined, 'SALES', _mgr),
   NavDestination('customers', 'Customers', Icons.people_outline, 'SALES', _all),
   NavDestination('profit', 'My Profit', Icons.paid_outlined, 'FINANCE', _mgr),
   NavDestination('expenses', 'Expenses', Icons.trending_down, 'FINANCE', _mgr),
@@ -42,18 +43,39 @@ List<NavDestination> destinationsFor(String role, {BusinessProfile? profile}) {
       .toList(growable: false);
 }
 
-/// The phone shows four everyday screens on the bottom bar; the rest live under "More" (see [mobileMore]).
-/// Everyday = selling, stock, sales history, then the dashboard. A cashier has only three screens, so no "More".
-List<NavDestination> mobilePrimary(String role, {BusinessProfile? profile}) {
-  final items = destinationsFor(role, profile: profile);
-  if (items.length <= 5) return items;
-  const order = ['pos', 'inventory', 'sales', 'dashboard'];
-  final picked = [for (final id in order) ...items.where((d) => d.id == id)];
-  return picked.take(4).toList(growable: false);
+/// A phone shows a few big sections instead of a long menu: Home, Records, + (quick add), Money, More.
+/// Each section opens a short list of the screens inside it.
+class Hub {
+  const Hub(this.id, this.label, this.icon, this.members);
+  final String id;
+  final String label;
+  final IconData icon;
+  final List<String> members;
 }
 
-/// Everything not on the phone's bottom bar. Empty when all screens already fit.
-List<NavDestination> mobileMore(String role, {BusinessProfile? profile}) {
-  final primary = mobilePrimary(role, profile: profile).map((d) => d.id).toSet();
-  return destinationsFor(role, profile: profile).where((d) => !primary.contains(d.id)).toList(growable: false);
+const List<Hub> _hubs = [
+  Hub('records', 'Records', Icons.folder_open_outlined, ['pos', 'customers', 'sales', 'inventory', 'purchases']),
+  Hub('money', 'Money', Icons.account_balance_wallet_outlined, ['credit', 'expenses', 'profit', 'reports', 'dashboard']),
+  Hub('more', 'More', Icons.apps_outlined, ['staff', 'locations']),
+];
+
+/// People with only a few screens (a cashier) keep a plain bar; everyone else gets the sections.
+bool usesHubs(String role, {BusinessProfile? profile}) => destinationsFor(role, profile: profile).length > 5;
+
+/// Sections for this person, each holding only the screens they may open. "More" always exists (settings, sync, sign-out live there).
+List<(Hub, List<NavDestination>)> hubsFor(String role, {BusinessProfile? profile}) {
+  final byId = {for (final d in destinationsFor(role, profile: profile)) d.id: d};
+  return [
+    for (final h in _hubs)
+      if (h.id == 'more' || h.members.any(byId.containsKey)) (h, [for (final m in h.members) if (byId[m] != null) byId[m]!]),
+  ];
+}
+
+/// The section a screen belongs to (null for Home and other top-level screens).
+String? hubIdOf(String screenId, String role, {BusinessProfile? profile}) {
+  if (_hubs.any((h) => h.id == screenId)) return screenId;
+  for (final (h, members) in hubsFor(role, profile: profile)) {
+    if (members.any((d) => d.id == screenId)) return h.id;
+  }
+  return null;
 }

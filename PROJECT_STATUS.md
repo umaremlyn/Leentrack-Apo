@@ -376,3 +376,9 @@ Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or star
 * **Tests actually run**: Flutter 97 passed / 1 skipped; Flutter e2e against real PHP+MySQL 12/12 (new: product form bodies, stock only via adjustment, archive, business type round-trip); PHP full suite OK, 347 tests, 57,344 assertions.
 * **Not verified**: the new screens on a real phone (owner to test). The first PHP run after the change showed 268 errors: test-database permissions in the sandbox, not code; fixed, re-run green.
 * **Server step**: login now includes `business_type`; the Leenco server needs the new release (see docs/17 deploy steps).
+
+
+## Session 32 — Step A of the redesign (owner's competitor review)
+* Theme, Home screen, sections navigation with centre +, plain labels, receipt sharing (share_plus). Hero-tag clash between the shell + and a screen's own add button found by rendering and fixed.
+* Tests actually run: Flutter 102 passed / 1 skipped (new: Home numbers and offline behaviour, + sheet, sections reach every screen, every destination is in exactly one section, receipt share); Flutter e2e against real PHP+MySQL 12/12. Backend untouched this step (PHP suite last run green, 347 tests).
+* Not verified on a device. Step B (tailoring pack) needs new tables and is not started.

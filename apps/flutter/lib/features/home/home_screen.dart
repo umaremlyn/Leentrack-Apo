@@ -13,6 +13,8 @@ import '../expenses/expenses_screen.dart';
 import '../purchases/purchases_screen.dart';
 import '../reports/reports_screen.dart';
 import '../inventory/inventory_screen.dart';
+import '../inventory/product_form.dart';
+import 'today_screen.dart';
 import '../onboarding/business_type_screen.dart';
 import 'more_screen.dart';
 import '../locations/locations_screen.dart';
@@ -41,10 +43,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final profile = ref.watch(businessProfileProvider);
     // A new owner says what kind of business this is before anything else; everyone else just gets the standard set.
     if (w.role == 'owner' && (type == null || type.isEmpty)) return const BusinessTypeScreen(firstRun: true);
-    final selected = _selected ?? 'pos';
+    // a cashier opens straight into selling; owners and managers start from Home
+    final selected = _selected ?? (w.isManager ? 'home' : 'pos');
     return AppShell(
       role: w.role,
       profile: profile,
+      quickActions: _quick(w.isManager, profile),
       selectedId: selected,
       onSelect: (id) => setState(() => _selected = id),
       body: Column(children: [
@@ -65,8 +69,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  void _addItem() => Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => const ProductFormPage()));
+
+  List<QuickAction> _quick(bool manager, BusinessProfile profile) => [
+        QuickAction('sale', profile.navLabels['pos'] ?? 'New sale', Icons.point_of_sale, () => setState(() => _selected = 'pos')),
+        if (manager) QuickAction('item', 'Add ${profile.itemSingular.toLowerCase()}', Icons.add_box_outlined, _addItem),
+        QuickAction('customer', 'New customer', Icons.person_add_alt, () => setState(() => _selected = 'customers')),
+        if (manager) QuickAction('payment', 'Record a payment', Icons.payments_outlined, () => setState(() => _selected = 'credit')),
+        if (manager) QuickAction('expense', 'Log an expense', Icons.receipt_long_outlined, () => setState(() => _selected = 'expenses')),
+      ];
+
   Widget _body(String id, String role, BusinessProfile profile) => switch (id) {
-        'more' => MoreScreen(items: mobileMore(role, profile: profile), onPick: (id) => setState(() => _selected = id)),
+        'home' => TodayScreen(onGo: (id) => setState(() => _selected = id), onAddItem: _addItem),
+        'records' || 'money' || 'more' => _hub(id, role, profile),
         'pos' => const PosScreen(),
         'customers' => const CustomersScreen(),
         'inventory' => const InventoryScreen(),
@@ -80,4 +95,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         'reports' => const ReportsScreen(),
         _ => Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('“$id” needs the server and is part of a later phase.', textAlign: TextAlign.center))),
       };
+
+  Widget _hub(String id, String role, BusinessProfile profile) {
+    final (hub, items) = hubsFor(role, profile: profile).firstWhere((h) => h.$1.id == id);
+    return MoreScreen(
+      title: hub.label,
+      items: items,
+      onPick: (i) => setState(() => _selected = i),
+      extras: id != 'more'
+          ? const []
+          : [
+              ListTile(key: const Key('more-settings'), leading: const Icon(Icons.settings_outlined), title: const Text('Settings'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()))),
+              ListTile(key: const Key('more-sync'), leading: const Icon(Icons.sync), title: const Text('Sync status'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SyncScreen()))),
+              ListTile(key: const Key('more-signout'), leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: () => ref.read(sessionProvider.notifier).logout()),
+            ],
+    );
+  }
 }

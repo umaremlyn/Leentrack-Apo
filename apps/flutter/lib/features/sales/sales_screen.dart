@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../app/providers.dart';
 import '../../core/money.dart';
@@ -16,6 +17,11 @@ final receiptSaverProvider = Provider<Future<String> Function(String fileName, L
       final f = File(p.join(dir.path, name));
       await f.writeAsBytes(bytes, flush: true);
       return f.path;
+    });
+
+/// Hands a saved receipt to the phone's share sheet (WhatsApp, e-mail, …). Replaced in tests.
+final receiptSharerProvider = Provider<Future<void> Function(String path, String message)>((ref) => (path, message) async {
+      await SharePlus.instance.share(ShareParams(files: [XFile(path, mimeType: 'application/pdf')], text: message));
     });
 
 /// Online sales history (needs the server's full picture). Receipts are the server's PDF documents.
@@ -48,12 +54,17 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
     if (mounted) setState(() => _loading = false);
   }
 
-  Future<void> _receipt(Map<String, dynamic> sale) async {
+  Future<void> _receipt(Map<String, dynamic> sale, {bool share = false}) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final bytes = await ref.read(sessionProvider).work!.client.getBytes('/sales/${sale['id']}/document', query: {'format': 'pdf'});
       final safe = '${sale['receipt_number']}'.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
       final path = await ref.read(receiptSaverProvider)('receipt-$safe.pdf', bytes);
+      if (share) {
+        final biz = ref.read(sessionProvider).work!.membership.name;
+        await ref.read(receiptSharerProvider)(path, 'Receipt ${sale['receipt_number']} from $biz');
+        return;
+      }
       messenger.showSnackBar(SnackBar(content: Text('Receipt saved: $path'), duration: const Duration(seconds: 8)));
     } on ApiException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.isNetwork ? 'Offline — connect to download the receipt.' : e.message)));
@@ -82,7 +93,10 @@ class _SalesScreenState extends ConsumerState<SalesScreen> {
               await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SaleDetailPage(saleId: s['id'] as String)));
               await _load();
             },
-            trailing: IconButton(key: Key('receipt-${s['id']}'), tooltip: 'Save receipt (PDF)', icon: const Icon(Icons.picture_as_pdf_outlined), onPressed: () => _receipt(s)),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(key: Key('share-${s['id']}'), tooltip: 'Send receipt (WhatsApp, e-mail…)', icon: const Icon(Icons.share_outlined), onPressed: () => _receipt(s, share: true)),
+              IconButton(key: Key('receipt-${s['id']}'), tooltip: 'Save receipt (PDF)', icon: const Icon(Icons.picture_as_pdf_outlined), onPressed: () => _receipt(s)),
+            ]),
           );
         },
       ),

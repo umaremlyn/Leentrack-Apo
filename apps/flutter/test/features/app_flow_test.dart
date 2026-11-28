@@ -228,7 +228,7 @@ class FakeServer implements HttpClientAdapter {
       case '/reports/credit':
         return _ok([{'customer': 'Ada', 'total_owed': '230.00'}], meta: {'columns': ['customer', 'total_owed'], 'total': 1, 'summary': {'total_owed': '230.00'}});
       case '/dashboard':
-        return _ok({'period': {'from': '2026-11-01', 'to': '2026-11-05'}, 'metrics': {'revenue_billed': '300.00', 'revenue_collected': '70.00', 'expenses': '5000.00', 'gross_profit': '120.00', 'net_profit': '-4880.00', 'transactions': 1, 'items_missing_cost': 2}});
+        return _ok({'period': {'from': '2026-11-01', 'to': '2026-11-05'}, 'metrics': {'revenue_billed': '300.00', 'revenue_collected': '70.00', 'expenses': '5000.00', 'gross_profit': '120.00', 'net_profit': '-4880.00', 'transactions': 1, 'items_missing_cost': 2}, 'today': {'revenue_collected': '20.00'}, 'credit': {'outstanding': '250.00', 'overdue': '100.00', 'customers_owing': 2, 'open_sales': 2}, 'inventory': {'low_stock': 3, 'out_of_stock': 1}, 'recent_sales': []});
       case '/sales':
         return _ok([
           {'id': 's1', 'receipt_number': 'R-0001', 'created_at': '2026-03-01T10:00:00.000Z', 'customer_name': null, 'total_amount': '200.00', 'payment_status': 'completed'},
@@ -851,19 +851,83 @@ void main() {
     expect(find.byKey(const Key('nav-pos')), findsOneWidget);
   });
 
-  testWidgets('on a phone every screen is reachable: four on the bar, the rest under More', (t) async {
+  testWidgets('on a phone the owner starts at Home and reaches every screen through Records, Money and More', (t) async {
     await boot(t, role: 'owner');
-    t.view.physicalSize = const Size(400, 800);
+    t.view.physicalSize = const Size(400, 900);
     await signIn(t);
-    expect(find.byKey(const Key('nav-more')), findsOneWidget);
-    await t.tap(find.byKey(const Key('nav-more')));
+    expect(find.byKey(const Key('home-earned')), findsOneWidget, reason: 'owners land on Home');
+    await t.tap(find.byKey(const Key('tab-records')));
     await t.pumpAndSettle();
-    for (final id in ['credit', 'customers', 'profit', 'expenses', 'reports', 'staff', 'locations', 'purchases']) {
-      expect(find.byKey(Key('more-$id')), findsOneWidget, reason: id);
+    for (final id in ['pos', 'customers', 'sales', 'inventory', 'purchases']) {
+      expect(find.byKey(Key('more-$id')), findsOneWidget, reason: 'records: $id');
     }
+    await t.tap(find.byKey(const Key('tab-money')));
+    await t.pumpAndSettle();
+    for (final id in ['credit', 'expenses', 'profit', 'reports', 'dashboard']) {
+      expect(find.byKey(Key('more-$id')), findsOneWidget, reason: 'money: $id');
+    }
+    await t.tap(find.byKey(const Key('tab-more')));
+    await t.pumpAndSettle();
+    for (final id in ['staff', 'locations', 'settings', 'sync', 'signout']) {
+      expect(find.byKey(Key('more-$id')), findsOneWidget, reason: 'more: $id');
+    }
+    await t.tap(find.byKey(const Key('tab-records')));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('more-customers')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('add-customer')), findsOneWidget);
+  });
+
+  testWidgets('the big + offers the everyday actions and opens the right screen', (t) async {
+    await boot(t, role: 'owner');
+    t.view.physicalSize = const Size(400, 900);
+    await signIn(t);
+    await t.tap(find.byKey(const Key('quick-add')));
+    await t.pumpAndSettle();
+    for (final k in ['sale', 'item', 'customer', 'payment', 'expense']) {
+      expect(find.byKey(Key('qa-$k')), findsOneWidget, reason: k);
+    }
+    await t.tap(find.byKey(const Key('qa-customer')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('add-customer')), findsOneWidget);
+  });
+
+  testWidgets('Home: the server numbers, what is owed, what needs attention; offline it says so and the shortcuts still work', (t) async {
+    final (server, _) = await boot(t, role: 'owner');
+    t.view.physicalSize = const Size(400, 1200);
+    await signIn(t);
+    expect(t.widget<Text>(find.byKey(const Key('home-earned'))).data, '₦70.00', reason: 'earned = what the server says was collected, in the business currency');
+    expect(find.textContaining('250.00'), findsOneWidget, reason: 'owed to you');
+    expect(find.text('Payments overdue'), findsOneWidget);
+    expect(find.text('Running low'), findsOneWidget);
+    expect(find.text('Out of stock'), findsOneWidget);
+    expect(find.byKey(const Key('home-setup')), findsOneWidget, reason: 'a new business gets the checklist');
+    expect(find.byKey(const Key('tile-sale')), findsOneWidget);
+    server.offline = true;
+    await t.tap(find.byKey(const Key('tab-records')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('tab-home')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('tile-sale')), findsOneWidget);
+  });
+
+  testWidgets('a receipt can be sent from the sales list: the server PDF is saved, then handed to the share sheet with a plain message', (t) async {
+    final saved = <String, List<int>>{};
+    final shared = <(String, String)>[];
+    final (_, _) = await boot(t, extra: [
+      receiptSaverProvider.overrideWithValue((name, bytes) async {
+        saved[name] = bytes;
+        return '/docs/$name';
+      }),
+      receiptSharerProvider.overrideWithValue((path, msg) async => shared.add((path, msg))),
+    ]);
+    await signIn(t);
+    await t.tap(find.byKey(const Key('nav-sales')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('share-s1')));
+    await t.pumpAndSettle();
+    expect(saved.keys.single, 'receipt-R-0001.pdf');
+    expect(shared.single, ('/docs/receipt-R-0001.pdf', 'Receipt R-0001 from Shop One'));
   });
 
   testWidgets('a cashier on a phone has three screens and no More', (t) async {
