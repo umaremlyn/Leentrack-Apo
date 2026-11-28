@@ -97,8 +97,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         Text(first.isEmpty ? _hello() : '${_hello()}, $first', style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
         Text(w.membership.name, style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: 16),
-        Card(
-          color: scheme.primary,
+        Container(
+          decoration: BoxDecoration(gradient: AppTheme.hero, borderRadius: BorderRadius.circular(20)),
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -203,7 +203,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    leading: Icon(s.$2 ? Icons.check_circle : Icons.radio_button_unchecked, color: s.$2 ? scheme.primary : scheme.outline),
+                    leading: Icon(s.$2 ? Icons.check_circle : Icons.radio_button_unchecked, color: s.$2 ? AppTheme.success : scheme.outline),
                     title: Text(s.$1, style: TextStyle(decoration: s.$2 ? TextDecoration.lineThrough : null, color: s.$2 ? scheme.onSurfaceVariant : null)),
                     trailing: s.$2 ? null : const Icon(Icons.chevron_right),
                     onTap: s.$2 ? null : s.$3,

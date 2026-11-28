@@ -115,7 +115,7 @@ class _OrdersScreenState extends ConsumerState<OrdersScreen> {
                                       ]),
                                     ),
                                     trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                                      Text(bal > 0 ? '$sym${Cents.pretty(bal)}' : 'Paid', style: TextStyle(fontWeight: FontWeight.w800, color: bal > 0 ? scheme.error : scheme.primary)),
+                                      Text(bal > 0 ? '$sym${Cents.pretty(bal)}' : 'Paid', style: TextStyle(fontWeight: FontWeight.w800, color: bal > 0 ? scheme.error : AppTheme.success)),
                                       if (bal > 0) const Text('owed', style: TextStyle(fontSize: 11)),
                                     ]),
                                     onTap: () => _open(OrderDetailPage(orderId: '${o['id']}')),
