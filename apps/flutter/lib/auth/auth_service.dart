@@ -61,6 +61,26 @@ class AuthService {
     return _accept(r.data as Map<String, dynamic>);
   }
 
+  /// Sign in (or sign up: the server creates the account the first time) with a Google ID token. The server verifies it.
+  Future<SignedIn> loginWithGoogle(String idToken) async {
+    final r = await client.send('POST', '/auth/google', needsBusiness: false, body: {
+      'id_token': idToken,
+      'device': {'id': deviceId, 'name': 'LeenTrack $platformName', 'platform': platformName},
+    });
+    return _accept(r.data as Map<String, dynamic>);
+  }
+
+  /// Which sign-in methods the server offers; the Google button only appears when it is switched on. Never throws: offline means "password only".
+  Future<String?> googleClientId() async {
+    try {
+      final r = await client.send('GET', '/auth/providers', needsBusiness: false);
+      final g = (r.data as Map)['google'] as Map?;
+      return g != null && g['enabled'] == true ? g['client_id'] as String? : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Resumes a previous sign-in from the stored refresh token. Returns null when there is none or it was refused.
   Future<SignedIn?> resume() async {
     final rt = await store.readRefreshToken();

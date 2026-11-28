@@ -90,6 +90,7 @@ final class KernelTest extends TestCase
     private const PUBLIC_ALLOW_LIST = [
         'GET /health', 'POST /auth/register', 'POST /auth/login', 'POST /auth/refresh', 'POST /auth/forgot-password',
         'POST /auth/reset-password', 'POST /auth/cancel-deletion', 'POST /webhooks/paystack', 'POST /auth/verify-email', 'POST /auth/resend-verification', 'POST /invites/accept',
+        'GET /auth/providers', 'POST /auth/google',   // sign-in methods list, and Google sign-in (the ID token itself is the credential)
     ];
 
     public function testOnlyExplicitlyPublicRoutesExist(): void

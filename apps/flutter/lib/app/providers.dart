@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../auth/auth_service.dart';
 import '../auth/authenticated_client.dart';
+import '../auth/google_sign_in.dart';
 import '../auth/token_store.dart';
 import '../config/app_config.dart';
 import '../data/local_db.dart';
@@ -34,6 +35,12 @@ final dbFactoryProvider = Provider<Future<LocalDb> Function(String userId, Strin
       await Directory(dir.path).create(recursive: true);
       return LocalDb.open(p.join(dir.path, 'leentrack_${userId}_$businessId.db'));
     });
+
+/// The Google client id the server wants us to use, or null when Google sign-in is off (the button stays hidden).
+final googleClientIdProvider = FutureProvider<String?>((ref) async {
+  final c = ref.watch(authClientProvider);
+  return AuthService(client: c, store: ref.watch(tokenStoreProvider), deviceId: 'login-screen').googleClientId();
+});
 
 enum Stage { loading, signedOut, chooseBusiness, ready }
 
@@ -82,6 +89,20 @@ class SessionController extends Notifier<AppState> {
     try {
       final s = await _auth.login(email, password);
       await _afterSignIn(s);
+    } on ApiException catch (e) {
+      state = AppState(stage: Stage.signedOut, message: e.isNetwork ? 'Cannot reach the server. Check your connection.' : e.message);
+    }
+  }
+
+  /// Sign in / sign up with Google. Cancelling is not an error; a refusal from the server is shown in its own words.
+  Future<void> loginWithGoogle(String serverClientId) async {
+    state = AppState(stage: Stage.signedOut, busy: true, user: state.user);
+    try {
+      final token = await ref.read(googleTokenSourceProvider).idToken(serverClientId);
+      final s = await _auth.loginWithGoogle(token);
+      await _afterSignIn(s);
+    } on GoogleSignInProblem catch (e) {
+      state = AppState(stage: Stage.signedOut, message: e.cancelled ? null : e.message);
     } on ApiException catch (e) {
       state = AppState(stage: Stage.signedOut, message: e.isNetwork ? 'Cannot reach the server. Check your connection.' : e.message);
     }

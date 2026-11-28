@@ -397,3 +397,11 @@ Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or star
 * Tests actually run: PHP full suite OK, 371 tests / 57,733 assertions (new ProductDetailsTest, 7 tests); Flutter 128 passed / 1 skipped (new: family differences, each family's Home, checklist ticking and skipping, business details, pharmacy and service form fields, expiry screen); Flutter e2e against real PHP+MySQL 14/14.
 * Defects found by tests and fixed: details were dropped on create (closure variable); finished checklist steps and Home refresh after saving details.
 * Not verified on a device. Not done: bookings, quotes, per-delivery batches, the till refusing expired stock.
+
+
+## Session 35 — Google sign-in/sign-up; web Locations and Transfers (Phase 7)
+* Server: migration 0019 `auth_identities`; `POST /auth/google`, `GET /auth/providers`; `GoogleIdTokenVerifier` (RS256, issuer, audience, expiry, verified e-mail), `GoogleJwks` (cached, refresh at most once a minute), `GoogleAuthService` (link by Google id, safe linking by verified e-mail, pre-registration takeover closed, purge removes links). Off until `GOOGLE_CLIENT_IDS` is set.
+* App: "Continue with Google" on the login screen (hidden unless the server enables it). Website (local `Track` branch): the same on /login and /register through Google's own button.
+* Web (local `Track` branch): /locations and /transfers on the API (`lib/data/locations.ts`, `lib/data/transfers.ts`), real-browser test `tools/e2e/web/stock.mjs`.
+* Tests actually run: PHP GoogleAuthTest 11/11 (each of five security rules disabled in turn: all caught after fixing a malformed mutation); Flutter 133 passed / 1 skipped; Flutter e2e against real PHP+MySQL 14/14; web browser: all seven scripts incl. stock.mjs and google.mjs; PHP full suite 382 tests (one guard list needed the two new public routes; fixed and re-run).
+* Not verified: a real Google account, a real phone. Not done: web purchases/suppliers, staff, settings, admin pages.

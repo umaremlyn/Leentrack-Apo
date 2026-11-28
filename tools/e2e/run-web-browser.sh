@@ -15,6 +15,10 @@ API_PORT="${E2E_PORT:-8097}"; WEB_PORT="${E2E_WEB_PORT:-3100}"
 WEB="http://localhost:$WEB_PORT"; API="http://127.0.0.1:$API_PORT/api/v1"
 export APP_ENV=testing DB_HOST="$APP_HOST" DB_PORT="$APP_PORT" DB_SOCKET="$TEST_DB_SOCKET" DB_NAME="$DB" DB_USER="$TEST_DB_USER" DB_PASS="$TEST_DB_PASS" \
   MAIL_DRIVER=file REQUIRE_EMAIL_VERIFICATION=false RATE_LIMIT_ENABLED=false LOG_LEVEL=error LOCK_DIR="$(mktemp -d)" CORS_ALLOWED_ORIGINS="$WEB"
+# the scripts that need to know where the API keeps its scratch files (e.g. the Google key cache)
+export E2E_LOCK_DIR="$LOCK_DIR"
+# Google sign-in is switched on only when asked for (then the login page loads Google's script, which the other scripts must not see)
+if [ -n "${E2E_GOOGLE:-}" ]; then export GOOGLE_CLIENT_IDS="web-test-client.apps.googleusercontent.com"; fi
 MYSQL="${MYSQL_BIN:-mysql} --no-defaults"
 $MYSQL -u"$TEST_DB_USER" -p"$TEST_DB_PASS" "${CONN[@]}" -e "DROP DATABASE IF EXISTS \`$DB\`; CREATE DATABASE \`$DB\` CHARACTER SET utf8mb4;" 2>&1 | grep -v "Using a password" || true
 php "$ROOT/backend/bin/migrate.php" up | tail -1

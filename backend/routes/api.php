@@ -11,7 +11,7 @@ use LeenTrack\Services\Container;
  */
 return static function (Router $r, Container $c): void {
     $health = new Lazy(fn () => new HealthController($c->app()));
-    $auth = new Lazy(fn () => new AuthController($c->auth(), $c->sessions()));
+    $auth = new Lazy(fn () => new AuthController($c->auth(), $c->sessions(), $c->googleAuth(), $c->googleClientIds()));
     $me = new Lazy(fn () => new MeController($c->me(), $c->account(), $c->stockAlerts()));
     $biz = new Lazy(fn () => new BusinessController($c->businesses(), $c->tenants()));
     $staff = new Lazy(fn () => new StaffController($c->staff()));
@@ -33,6 +33,8 @@ return static function (Router $r, Container $c): void {
     // --- public auth endpoints (all throttled) ---
     $r->post('/auth/register', [$auth, 'register'], ['throttle:10,3600'], true);
     $r->post('/auth/login', [$auth, 'login'], ['throttle:20,300'], true);
+    $r->get('/auth/providers', [$auth, 'providers'], [], true);
+    $r->post('/auth/google', [$auth, 'google'], ['throttle:30,300'], true);
     $r->post('/auth/refresh', [$auth, 'refresh'], ['throttle:60,300'], true);
     $r->post('/auth/cancel-deletion', [$me, 'cancelDeletion'], ['throttle:10,3600'], true);
     $r->post('/auth/forgot-password', [$auth, 'forgot'], ['throttle:10,3600'], true);

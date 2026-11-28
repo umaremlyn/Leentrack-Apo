@@ -76,6 +76,27 @@ final class Container
         ));
     }
 
+    /** Null (button hidden, endpoint answers 503) until GOOGLE_CLIENT_IDS is set. */
+    public function googleVerifier(): ?\LeenTrack\Services\Google\IdTokenVerifier
+    {
+        $ids = array_values(array_filter(array_map('trim', explode(',', (string) ($this->app->config['google_client_ids'] ?? '')))));
+        if ($ids === []) { return null; }
+        return $this->once('googleVerifier', function () use ($ids) {
+            $jwks = new \LeenTrack\Services\Google\GoogleJwks(rtrim((string) ($this->app->config['lock_dir'] ?? sys_get_temp_dir()), '/') . '/google-jwks.json', $this->app->config['google_jwks_http'] ?? null);
+            return new \LeenTrack\Services\Google\GoogleIdTokenVerifier($ids, fn (bool $fresh) => $jwks->keys($fresh));
+        });
+    }
+
+    public function googleClientIds(): string { return (string) ($this->app->config['google_client_ids'] ?? ''); }
+
+    public function googleAuth(): GoogleAuthService
+    {
+        return $this->once('googleAuth', fn () => new GoogleAuthService(
+            $this->app->pdo(), $this->googleVerifier(), $this->users(), $this->tenants(), $this->businesses(), $this->sessions(), $this->sessionsRepo(), $this->auth(),
+            $this->hasher(), $this->audit(), $this->limiter(), (bool) $this->app->config['rate_limit_enabled'],
+        ));
+    }
+
     public function staff(): StaffService
     {
         return $this->once('staff', fn () => new StaffService($this->app->pdo(), $this->tenants(), $this->users(), $this->sessions(), $this->hasher(), $this->mailer(), $this->audit(), (int) $this->app->config['auth']['invite_ttl'], $this->app->config['web_url']));

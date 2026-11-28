@@ -30,6 +30,7 @@ return [
         'host' => Env::get('SMTP_HOST', ''), 'port' => Env::int('SMTP_PORT', 587), 'secure' => Env::get('SMTP_SECURE', 'tls'),   // tls = STARTTLS, ssl = implicit TLS, none
         'user' => Env::get('SMTP_USER', ''), 'pass' => Env::get('SMTP_PASS', ''),
     ],
+    'google_client_ids' => Env::get('GOOGLE_CLIENT_IDS', ''),             // comma-separated OAuth client ids (web + the Android app's server client id); empty = Google sign-in is off
     'mail_from' => Env::get('MAIL_FROM', 'LeenTrack <no-reply@localhost>'),
     'auth' => [
         'access_ttl' => Env::int('ACCESS_TOKEN_TTL', 900),            // 15 min

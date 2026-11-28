@@ -242,6 +242,7 @@ final class AccountService
         }
         $this->pdo->prepare('DELETE FROM business_members WHERE user_id = ?')->execute([$uid]);           // memberships elsewhere (member_outlets cascade)
         $avatar = $this->users->profile($uid)['avatar_path'] ?? null;
+        $this->pdo->prepare('DELETE FROM auth_identities WHERE user_id = ?')->execute([$uid]);              // the Google account link holds the e-mail and Google's id for this person
         $this->users->anonymise($uid, Clock::sql());
         if ($avatar !== null && $this->avatarDir !== '' && preg_match('/^[0-9a-f-]{36}-[0-9a-f]{12}\.(jpg|png|webp)$/', (string) $avatar)) { @unlink($this->avatarDir . '/' . $avatar); }
         $this->audit->log('account.purged', null, $uid, null, 'user', $uid, null, ['businesses' => count($ids)]);

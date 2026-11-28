@@ -24,6 +24,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final app = ref.watch(sessionProvider);
+    final googleId = ref.watch(googleClientIdProvider).asData?.value;
     return Scaffold(
       body: Center(
         child: ConstrainedBox(
@@ -48,6 +49,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
                 const SizedBox(height: 20),
                 FilledButton(key: const Key('login-submit'), onPressed: app.busy ? null : _submit, child: app.busy ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Sign in')),
+                if (googleId != null) ...[
+                  const SizedBox(height: 16),
+                  Row(children: [const Expanded(child: Divider()), Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('or', style: Theme.of(context).textTheme.bodySmall)), const Expanded(child: Divider())]),
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    key: const Key('login-google'),
+                    onPressed: app.busy ? null : () => ref.read(sessionProvider.notifier).loginWithGoogle(googleId),
+                    icon: const Icon(Icons.account_circle_outlined),
+                    label: const Text('Continue with Google'),
+                  ),
+                  const SizedBox(height: 8),
+                  Text('New here? Continuing with Google creates your account.', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+                ],
               ]),
             ),
           ),

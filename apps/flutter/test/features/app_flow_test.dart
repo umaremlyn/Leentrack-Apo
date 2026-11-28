@@ -13,6 +13,7 @@ import 'package:leentrack/features/orders/order_detail.dart';
 import 'package:leentrack/core/money.dart';
 import 'package:leentrack/core/business_profile.dart';
 import 'package:leentrack/features/setup/business_details_screen.dart';
+import 'package:leentrack/auth/google_sign_in.dart';
 import 'package:leentrack/auth/token_store.dart';
 import 'package:leentrack/data/local_db.dart';
 import 'package:leentrack/features/pos/cart_provider.dart';
@@ -40,6 +41,10 @@ class FakeServer implements HttpClientAdapter {
   bool otherSessionAlive = true;
   bool twoOutlets = false;
   String? businessType = 'general_store';
+  // google sign-in
+  bool googleEnabled = false;
+  String googleResult = 'ok'; // ok | unverified
+  final googleBodies = <Map<String, dynamic>>[];
   // setup + trade details
   Map<String, dynamic> branding = {'logo_data': null, 'phone': null, 'email': null, 'address': null, 'payment_details': null, 'footer_note': null};
   final brandingPuts = <Map<String, dynamic>>[];
@@ -136,6 +141,18 @@ class FakeServer implements HttpClientAdapter {
           bizPatches.add(Map<String, dynamic>.from(o.data as Map));
         }
         return _ok({'id': 'b1', 'name': 'Shop One', 'currency': 'NGN', 'tax_rate': '0.00', 'effective_plan': 'free'});
+      case '/auth/providers':
+        return _ok({'password': true, 'google': {'enabled': googleEnabled, 'client_id': googleEnabled ? 'web-client.apps.googleusercontent.com' : null}});
+      case '/auth/google':
+        googleBodies.add(Map<String, dynamic>.from(o.data as Map));
+        if (googleResult == 'unverified') return _err(403, 'google_email_unverified', 'Your Google account has not verified its e-mail address, so it cannot be used to sign in.');
+        return _ok({
+          'access_token': 'a1',
+          'refresh_token': 'r1',
+          'user': {'id': 'u1', 'email': 'ada@gmail.com', 'full_name': 'Ada', 'must_change_password': false},
+          'memberships': [{'business_id': 'b1', 'name': 'Shop One', 'role': 'owner', 'currency': 'NGN', 'business_type': 'retail'}],
+          'new_account': false,
+        });
       case '/businesses/b1/branding':
         if (o.method == 'PUT') {
           brandingPuts.add(Map<String, dynamic>.from(o.data as Map));
@@ -322,10 +339,12 @@ class FakeServer implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-Future<(FakeServer, ProviderContainer)> boot(WidgetTester t, {String role = 'cashier', List<Override> extra = const [], bool twoOutlets = false, String? businessType = 'general_store'}) async {
+Future<(FakeServer, ProviderContainer)> boot(WidgetTester t, {String role = 'cashier', List<Override> extra = const [], bool twoOutlets = false, String? businessType = 'general_store', bool googleEnabled = false, String googleResult = 'ok'}) async {
   final server = FakeServer()
     ..role = role
     ..businessType = businessType
+    ..googleEnabled = googleEnabled
+    ..googleResult = googleResult
     ..twoOutlets = twoOutlets;
   final dio = Dio(BaseOptions(baseUrl: 'http://x', responseType: ResponseType.plain, validateStatus: (_) => true))..httpClientAdapter = server;
   final store = MemoryTokenStore();
@@ -1504,4 +1523,65 @@ void main() {
     await signIn(t);
     expect(find.byKey(const Key('nav-expiry')), findsNothing);
   });
+
+  // ================================================================= sign in with Google
+  Future<(FakeServer, _FakeGoogle)> googleBoot(WidgetTester t, {bool enabled = true, Object token = 'google-id-token-1234567890', String result = 'ok'}) async {
+    final fake = _FakeGoogle(token);
+    final (server, _) = await boot(t, role: 'owner', extra: [googleTokenSourceProvider.overrideWithValue(fake)], googleEnabled: enabled, googleResult: result);
+    return (server, fake);
+  }
+
+  testWidgets('the Google button is hidden while the server has Google switched off', (t) async {
+    await googleBoot(t, enabled: false);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+    expect(find.byKey(const Key('login-google')), findsNothing);
+  });
+
+  testWidgets('with Google on, the button signs in: the phone asks Google with the server\'s client id, and sends only the token to the server', (t) async {
+    final (server, fake) = await googleBoot(t);
+    await t.tap(find.byKey(const Key('login-google')));
+    await t.pumpAndSettle();
+    expect(fake.asked, ['web-client.apps.googleusercontent.com']);
+    expect(server.googleBodies.single['id_token'], 'google-id-token-1234567890');
+    expect(Set<String>.from(server.googleBodies.single.keys), {'id_token', 'device'}, reason: 'no e-mail or name is sent from the phone: the server reads them from the verified token');
+    expect(find.byKey(const Key('login-google')), findsNothing, reason: 'signed in, past the login screen');
+    expect(find.byKey(const Key('nav-pos')), findsOneWidget);
+  });
+
+  testWidgets('cancelling Google is not an error: back to the login screen with no message', (t) async {
+    final (server, _) = await googleBoot(t, token: GoogleSignInProblem('Sign-in was cancelled.', cancelled: true));
+    await t.tap(find.byKey(const Key('login-google')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('login-message')), findsNothing);
+    expect(find.byKey(const Key('login-google')), findsOneWidget);
+    expect(server.googleBodies, isEmpty);
+  });
+
+  testWidgets('if Google fails on the phone, the message says so and e-mail sign-in is still offered', (t) async {
+    await googleBoot(t, token: GoogleSignInProblem('Google sign-in did not work on this phone. You can still sign in with your e-mail and password.'));
+    await t.tap(find.byKey(const Key('login-google')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('You can still sign in with your e-mail'), findsOneWidget);
+    expect(find.byKey(const Key('login-submit')), findsOneWidget);
+  });
+
+  testWidgets('a refusal from the server (e.g. Google e-mail not verified) is shown in its own words', (t) async {
+    await googleBoot(t, result: 'unverified');
+    await t.tap(find.byKey(const Key('login-google')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('has not verified its e-mail address'), findsOneWidget);
+    expect(find.byKey(const Key('login-google')), findsOneWidget);
+  });
+}
+
+class _FakeGoogle implements GoogleIdTokenSource {
+  _FakeGoogle(this.result);
+  final Object result; // a token (String) or a GoogleSignInProblem to throw
+  final asked = <String>[];
+  @override
+  Future<String> idToken(String serverClientId) async {
+    asked.add(serverClientId);
+    if (result is GoogleSignInProblem) throw result as GoogleSignInProblem;
+    return result as String;
+  }
 }

@@ -978,4 +978,22 @@ CREATE TABLE product_details (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 INSERT INTO schema_migrations (version, name, checksum, batch) VALUES ('0018', 'product_details', '61a270a0bf2f88052f4f11dc78da01ada21364cdc45f935a55e9a264ed410a1c', 1);
 
--- done: 18 migrations
+-- ---------------------------------------------------------------- 0019 auth_identities
+-- "Sign in with Google": which outside identity belongs to which user. The provider's own stable id (`sub`) is what identifies the person,
+-- never the e-mail address alone (an e-mail can change hands; the Google account id cannot).
+CREATE TABLE auth_identities (
+  id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id     CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  provider    VARCHAR(20) CHARACTER SET ascii NOT NULL,
+  subject     VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  email       VARCHAR(254) NULL,
+  created_at  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  last_used_at DATETIME(3) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_identity (provider, subject),
+  KEY idx_identity_user (user_id),
+  CONSTRAINT fk_identity_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+INSERT INTO schema_migrations (version, name, checksum, batch) VALUES ('0019', 'auth_identities', '2d47869101c29e04f0b95db3dc49c28fefd9c4b2c778789c760fdf91a466ace8', 1);
+
+-- done: 19 migrations
