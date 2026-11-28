@@ -1,3 +1,6 @@
 
 # built APKs are handed over as files, never committed
 /dist/
+
+# Gradle build output
+/apps/flutter/android/build/
