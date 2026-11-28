@@ -9,6 +9,8 @@ import 'package:leentrack/app/providers.dart';
 import 'package:flutter/services.dart';
 import 'package:leentrack/auth/authenticated_client.dart';
 import 'package:leentrack/features/sales/sales_screen.dart';
+import 'package:leentrack/features/orders/order_detail.dart';
+import 'package:leentrack/core/money.dart';
 import 'package:leentrack/auth/token_store.dart';
 import 'package:leentrack/data/local_db.dart';
 import 'package:leentrack/features/pos/cart_provider.dart';
@@ -36,6 +38,22 @@ class FakeServer implements HttpClientAdapter {
   bool otherSessionAlive = true;
   bool twoOutlets = false;
   String? businessType = 'general_store';
+  // tailoring pack
+  final orderPosts = <Map<String, dynamic>>[];
+  final measurementPosts = <Map<String, dynamic>>[];
+  final seenOps = <String>{};
+  int dropOrderCalls = 0; // the next N order calls are applied by the "server", then the connection drops before the app hears back
+  int paidMinor = 1500000;
+  String orderStage = 'cutting';
+  bool orderCancelled = false;
+  Map<String, dynamic> _order() => {
+        'id': 'o1', 'order_number': 'ORD-0001', 'title': 'Agbada, 2 pieces', 'details': 'Blue and gold', 'customer': {'id': 'c1', 'name': 'Ada Obi', 'phone': '0803'},
+        'measurement_id': null, 'outlet_id': null, 'total_amount': '40000.00', 'paid': Cents.format(paidMinor), 'balance': Cents.format(4000000 - paidMinor),
+        'due_date': '2031-01-15', 'stage': orderCancelled ? 'cancelled' : orderStage, 'closed': orderCancelled || orderStage == 'collected', 'is_overdue': false, 'collected_at': null, 'cancelled_at': null, 'cancel_reason': null, 'created_at': '2026-11-20T10:00:00.000Z',
+        'payments': [if (paidMinor > 0) {'id': 'p1', 'amount': Cents.format(paidMinor), 'method': 'cash', 'note': 'Deposit', 'created_at': '2026-11-20T10:00:00.000Z'}],
+        'events': [{'stage': 'received', 'note': null, 'at': '2026-11-20T10:00:00.000Z'}],
+        'measurement': null,
+      };
   final bizPatches = <Map<String, dynamic>>[];
   final productPosts = <Map<String, dynamic>>[];
   String trStatus = 'pending';
@@ -69,6 +87,7 @@ class FakeServer implements HttpClientAdapter {
               {'id': 'pa', 'name': 'Soap', 'barcode': '6001234', 'sku': 'SOAP-1', 'item_type': 'product', 'selling_price': '100.00', 'is_active': true, 'reorder_level': 2},
               {'id': 'pb', 'name': 'Delivery', 'item_type': 'service', 'selling_price': '50.00', 'is_active': true},
             ],
+            if (businessType == 'tailoring') 'customers': [{'id': 'c1', 'name': 'Ada Obi', 'phone': '0803', 'email': null, 'address': null, 'loyalty_points': 0, 'total_spent': '0.00', 'customer_group_id': null}],
             'locations': [{'id': 'L', 'name': 'Main', 'is_default': true}, if (twoOutlets) {'id': 'L2', 'name': 'Lekki', 'is_default': false}],
             'stock_levels': [{'product_id': 'pa', 'location_id': 'L', 'quantity': stockA}, if (twoOutlets) {'product_id': 'pa', 'location_id': 'L2', 'quantity': 1}],
             'settings': [{'id': 'b1', 'name': 'Shop One', 'currency': 'NGN', 'tax_rate': '0', 'loyalty': {'enabled': false}}],
@@ -108,6 +127,47 @@ class FakeServer implements HttpClientAdapter {
           bizPatches.add(Map<String, dynamic>.from(o.data as Map));
         }
         return _ok({'id': 'b1', 'name': 'Shop One', 'currency': 'NGN', 'tax_rate': '0.00', 'effective_plan': 'free'});
+      case '/orders/summary':
+        return _ok({'open': 2, 'by_stage': {'received': 1, 'cutting': 1, 'sewing': 0, 'fitting': 0, 'ready': 0}, 'overdue': 1, 'due_this_week': 1, 'owed': '25000.00', 'received_this_month': '15000.00'});
+      case '/orders':
+        if (o.method == 'POST') {
+          final d = Map<String, dynamic>.from(o.data as Map);
+          orderPosts.add(d);
+          final replay = !seenOps.add(d['client_operation_id'] as String);
+          if (!replay && d['deposit_amount'] != null) paidMinor = Cents.parse(d['deposit_amount'] as String);
+          if (dropOrderCalls > 0) {
+            dropOrderCalls--;
+            throw DioException(requestOptions: o, type: DioExceptionType.connectionError);
+          }
+          return _ok(_order(), meta: {'replayed': replay});
+        }
+        return _ok([_order()..remove('payments')..remove('events')]);
+      case '/orders/o1':
+        return _ok(_order());
+      case '/orders/o1/stage':
+        final st = (o.data as Map)['stage'] as String;
+        if (st == 'collected' && paidMinor < 4000000) return _err(409, 'balance_due', 'Collect the remaining ${Cents.format(4000000 - paidMinor)} first: an order is handed over only when it is paid in full.');
+        orderStage = st;
+        return _ok(_order());
+      case '/orders/o1/payments':
+        final d = Map<String, dynamic>.from(o.data as Map);
+        orderPosts.add({'payment': d});
+        if (seenOps.add(d['client_operation_id'] as String)) paidMinor += Cents.parse(d['amount'] as String);
+        if (dropOrderCalls > 0) {
+          dropOrderCalls--;
+          throw DioException(requestOptions: o, type: DioExceptionType.connectionError);
+        }
+        return _ok(_order());
+      case '/orders/o1/cancel':
+        orderPosts.add({'cancel': o.data});
+        orderCancelled = true;
+        return _ok(_order());
+      case '/measurements':
+        if (o.method == 'POST') {
+          measurementPosts.add(Map<String, dynamic>.from(o.data as Map));
+          return _ok({'id': 'm1', 'customer_id': 'c1', 'label': (o.data as Map)['label'], 'unit': (o.data as Map)['unit'], 'fields': (o.data as Map)['fields'], 'notes': null, 'created_at': '2026-11-28T09:00:00.000Z'});
+        }
+        return _ok([]);
       case '/categories':
         if (o.method == 'POST') return _ok({'id': 'c-new', 'name': (o.data as Map)['name']});
         return _ok([{'id': 'c1', 'name': 'Drinks'}]);
@@ -992,5 +1052,215 @@ void main() {
     await t.pumpAndSettle();
     final adj = server.productPosts.single['adjust'] as Map;
     expect([adj['product_id'], adj['location_id'], adj['new_quantity'], adj['reason']], ['pa', 'L', 9, 'count']);
+  });
+
+  // ================================================================= tailoring pack
+  String? balanceOf(WidgetTester t) => t.widget<Text>(find.descendant(of: find.byKey(const Key('od-balance')), matching: find.byType(Text)).last).data;
+
+  Future<void> openOrder(WidgetTester t) async {
+    await t.tap(find.byKey(const Key('nav-orders')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('order-o1')));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('tailoring: Orders is there for a tailor (first under Records on a phone) and not for other kinds of business', (t) async {
+    await boot(t, role: 'owner', businessType: 'tailoring');
+    t.view.physicalSize = const Size(400, 900);
+    await signIn(t);
+    await t.tap(find.byKey(const Key('tab-records')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('more-orders')), findsOneWidget);
+    await t.tap(find.byKey(const Key('quick-add')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('qa-order')), findsOneWidget);
+  });
+
+  testWidgets('a phone shop has no Orders anywhere', (t) async {
+    await boot(t, role: 'owner', businessType: 'electronics');
+    await signIn(t);
+    expect(find.byKey(const Key('nav-orders')), findsNothing);
+  });
+
+  testWidgets('order detail: the money comes from the server, a stage can change, collecting with a balance is refused in plain words, and an order with money on it cannot be cancelled', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'tailoring');
+    await signIn(t);
+    await openOrder(t);
+    expect(find.text('Agbada, 2 pieces'), findsOneWidget);
+    expect(balanceOf(t), '₦25,000.00');
+    expect(find.byKey(const Key('od-cancel')), findsNothing, reason: 'money has been received');
+    await t.tap(find.byKey(const Key('stage-sewing')));
+    await t.pumpAndSettle();
+    expect(server.orderStage, 'sewing');
+    await t.tap(find.byKey(const Key('stage-collected')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Collect the remaining 25000.00 first'), findsOneWidget);
+    expect(server.orderStage, 'sewing', reason: 'the refused change did not happen');
+  });
+
+  testWidgets('a payment retried after the connection dropped uses the SAME operation id, so it is taken once; a different amount is a different payment', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'tailoring');
+    await signIn(t);
+    await openOrder(t);
+    Future<void> pay(String amount) async {
+      await t.tap(find.byKey(const Key('od-pay')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const Key('pay-amount')), amount);
+      await t.tap(find.byKey(const Key('pay-save')));
+      await t.pumpAndSettle();
+    }
+
+    server.dropOrderCalls = 1; // the server records it, then the connection drops before the app hears
+    await pay('5000');
+    expect(find.textContaining('Offline'), findsOneWidget);
+    expect(balanceOf(t), '₦25,000.00', reason: 'the app did not pretend it worked');
+    await pay('5000');
+    final calls = server.orderPosts.where((p) => p.containsKey('payment')).map((p) => p['payment'] as Map).toList();
+    expect(calls.length, 2);
+    expect(calls[0]['client_operation_id'], calls[1]['client_operation_id'], reason: 'same intention, same id');
+    expect(calls[0], {'amount': '5000.00', 'method': 'cash', 'client_operation_id': calls[0]['client_operation_id']});
+    expect(server.paidMinor, 2000000, reason: 'taken once, not twice');
+    expect(balanceOf(t), '₦20,000.00');
+    await pay('1000');
+    final third = server.orderPosts.last['payment'] as Map;
+    expect(third['client_operation_id'], isNot(calls[0]['client_operation_id']));
+    expect(server.paidMinor, 2100000);
+  });
+
+  testWidgets('a bad payment amount is refused on the phone and nothing is sent', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'tailoring');
+    await signIn(t);
+    await openOrder(t);
+    await t.tap(find.byKey(const Key('od-pay')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('pay-amount')), '12abc');
+    await t.tap(find.byKey(const Key('pay-save')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Enter the amount as a number'), findsOneWidget);
+    expect(server.orderPosts, isEmpty);
+  });
+
+  Future<void> fillNewOrder(WidgetTester t, {String price = '40000'}) async {
+    await t.tap(find.byKey(const Key('nav-orders')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('add-order')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('of-customer')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('cp-c1')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('of-title')), 'Agbada, 2 pieces');
+    await t.enterText(find.byKey(const Key('of-price')), price);
+    await t.enterText(find.byKey(const Key('of-deposit')), '15000');
+    await t.tap(find.byKey(const Key('due-week')));
+    await t.pump();
+    await t.ensureVisible(find.byKey(const Key('of-save')));
+  }
+
+  testWidgets('a new order sends exactly what was typed with one operation id; a dropped connection then a second Save cannot make a second order', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'tailoring');
+    await signIn(t);
+    await fillNewOrder(t);
+    server.dropOrderCalls = 1;
+    await t.tap(find.byKey(const Key('of-save')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('of-save')), findsOneWidget, reason: 'still on the form after the failure');
+    await t.tap(find.byKey(const Key('of-save')));
+    await t.pumpAndSettle();
+    expect(server.orderPosts.length, 2);
+    final a = server.orderPosts[0], b = server.orderPosts[1];
+    expect(a['client_operation_id'], b['client_operation_id']);
+    expect(server.seenOps.length, 1, reason: 'the server saw one operation');
+    expect({...a}..remove('client_operation_id')..remove('due_date'), {'customer_id': 'c1', 'title': 'Agbada, 2 pieces', 'total_amount': '40000.00', 'deposit_amount': '15000.00', 'deposit_method': 'cash'});
+    expect(a['due_date'], matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
+    expect(find.byKey(const Key('add-order')), findsOneWidget, reason: 'back on the list after success');
+  });
+
+  testWidgets('changing the price after a failed attempt is a different request, so it gets a new operation id', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'tailoring');
+    await signIn(t);
+    await fillNewOrder(t);
+    server.dropOrderCalls = 1;
+    await t.tap(find.byKey(const Key('of-save')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('of-price')), '42000');
+    await t.ensureVisible(find.byKey(const Key('of-save')));
+    await t.tap(find.byKey(const Key('of-save')));
+    await t.pumpAndSettle();
+    expect(server.orderPosts[0]['client_operation_id'], isNot(server.orderPosts[1]['client_operation_id']));
+    expect(server.orderPosts[1]['total_amount'], '42000.00');
+  });
+
+  testWidgets('a deposit bigger than the price is refused before anything is sent', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'tailoring');
+    await signIn(t);
+    await fillNewOrder(t, price: '10000');
+    await t.tap(find.byKey(const Key('of-save')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('deposit cannot be more than the price'), findsOneWidget);
+    expect(server.orderPosts, isEmpty);
+  });
+
+  testWidgets('measurements: pick a garment, fill only some boxes, add your own; the server gets clean fields', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'tailoring');
+    t.view.physicalSize = const Size(1200, 3000);
+    await signIn(t);
+    await t.tap(find.byKey(const Key('nav-customers')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('customer-c1')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('cust-measure')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('measurements-empty')), findsOneWidget);
+    await t.tap(find.byKey(const Key('add-measurement')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('mf-Neck')), '15.5');
+    await t.enterText(find.byKey(const Key('mf-Chest')), '40');
+    await t.tap(find.byKey(const Key('mf-add-custom')));
+    await t.pump();
+    await t.enterText(find.byKey(const Key('mf-custom-name-0')), 'Agbada length');
+    await t.enterText(find.byKey(const Key('mf-custom-value-0')), '58');
+    await t.ensureVisible(find.byKey(const Key('mf-save')));
+    await t.tap(find.byKey(const Key('mf-save')));
+    await t.pumpAndSettle();
+    expect(server.measurementPosts.single, {'customer_id': 'c1', 'label': "Men's", 'unit': 'in', 'fields': {'Neck': '15.5', 'Chest': '40', 'Agbada length': '58'}});
+  });
+
+  testWidgets('measurements: an empty form is refused without calling the server', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'tailoring');
+    t.view.physicalSize = const Size(1200, 3000);
+    await signIn(t);
+    await t.tap(find.byKey(const Key('nav-customers')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('customer-c1')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('cust-measure')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('add-measurement')));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('mf-save')));
+    await t.tap(find.byKey(const Key('mf-save')));
+    await t.pumpAndSettle();
+    expect(find.text('Fill in at least one measurement.'), findsOneWidget);
+    expect(server.measurementPosts, isEmpty);
+  });
+
+  testWidgets('Home for a tailor shows the orders picture from the server, flags overdue work and shares an order as text', (t) async {
+    final shared = <String>[];
+    final (_, _) = await boot(t, role: 'owner', businessType: 'tailoring', extra: [textSharerProvider.overrideWithValue((text) async => shared.add(text))]);
+    t.view.physicalSize = const Size(400, 1400);
+    await signIn(t);
+    expect(find.byKey(const Key('home-orders')), findsOneWidget);
+    expect(find.text('Orders overdue'), findsOneWidget);
+    expect(t.widget<Text>(find.byKey(const Key('home-orders-received'))).data, contains('₦15,000.00'));
+    expect(find.textContaining('₦25,000.00'), findsWidgets);
+    await t.tap(find.byKey(const Key('home-orders')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('order-o1')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('od-share')));
+    await t.pumpAndSettle();
+    expect(shared.single, contains('ORD-0001'));
+    expect(shared.single, contains('still owed ₦25,000.00'));
   });
 }

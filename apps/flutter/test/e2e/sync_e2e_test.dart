@@ -413,4 +413,45 @@ void main() {
     final me = await data(owner.get('/me', query: null));
     expect((me['memberships'] as List).cast<Map<String, dynamic>>().firstWhere((m) => m['business_id'] == bid)['business_type'], 'tailoring');
   });
+
+  test('tailoring: measurements, an order with a deposit, retry-safe payments, stages, collect only when paid, and the summary', () async {
+    final salesBefore = ((await owner.get('/dashboard')).data as Map)['metrics']['transactions'];
+    final cid = (await data(owner.post('/customers', body: {'name': 'Ada Obi', 'phone': '08030000000'})))['id'] as String;
+    final m = await data(owner.post('/measurements', body: {'customer_id': cid, 'label': "Men's", 'unit': 'in', 'fields': {'Neck': '15.5', 'Chest': '40', 'Agbada length': '58'}}));
+    expect((m['fields'] as Map).keys.toList(), ['Neck', 'Chest', 'Agbada length'], reason: 'the order the tailor entered them in is kept');
+
+    // exactly the body the new-order form sends
+    final op = uuid.v4();
+    final body = {'customer_id': cid, 'title': 'Agbada, 2 pieces', 'total_amount': '40000.00', 'due_date': '2031-01-15', 'measurement_id': m['id'], 'deposit_amount': '15000.00', 'deposit_method': 'cash', 'client_operation_id': op};
+    final first = await owner.post('/orders', body: body);
+    final order = (first.data as Map).cast<String, dynamic>();
+    expect([order['paid'], order['balance'], order['stage']], ['15000.00', '25000.00', 'received']);
+    final id = order['id'] as String;
+    final replay = await owner.post('/orders', body: body);
+    expect([replay.meta['replayed'], (replay.data as Map)['id']], [true, id], reason: 'the same Save pressed twice opens one order');
+
+    // a payment sent twice (dropped connection) is taken once
+    final payOp = uuid.v4();
+    final pay = {'amount': '5000.00', 'method': 'cash', 'client_operation_id': payOp};
+    expect(((await owner.post('/orders/$id/payments', body: pay)).data as Map)['paid'], '20000.00');
+    final again = await owner.post('/orders/$id/payments', body: pay);
+    expect([again.meta['replayed'], (again.data as Map)['paid']], [true, '20000.00']);
+    await expectLater(owner.post('/orders/$id/payments', body: {...pay, 'amount': '5001.00'}), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'idempotency_conflict')));
+    await expectLater(owner.post('/orders/$id/payments', body: {'amount': '20000.01', 'method': 'cash', 'client_operation_id': uuid.v4()}), throwsA(isA<ApiException>().having((e) => e.status, 'status', 422)));
+
+    // the stages, and collecting only when nothing is owed
+    for (final st in ['cutting', 'sewing', 'fitting', 'ready']) {
+      expect(((await owner.post('/orders/$id/stage', body: {'stage': st})).data as Map)['stage'], st);
+    }
+    await expectLater(owner.post('/orders/$id/stage', body: {'stage': 'collected'}), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'balance_due')));
+    final sum = (await owner.get('/orders/summary')).data as Map;
+    expect([sum['open'], sum['owed'], sum['received_this_month']], [1, '20000.00', '20000.00']);
+    await owner.post('/orders/$id/payments', body: {'amount': '20000.00', 'method': 'bank_transfer', 'client_operation_id': uuid.v4()});
+    final done = (await owner.post('/orders/$id/stage', body: {'stage': 'collected'})).data as Map;
+    expect([done['closed'], done['balance']], [true, '0.00']);
+    expect(((await owner.get('/orders', query: {'status': 'open'})).data as List), isEmpty);
+    expect(((await owner.get('/orders', query: {'status': 'closed'})).data as List).length, 1);
+    // an order never touches sales or stock: the dashboard's sales are unchanged by it
+    expect(((await owner.get('/dashboard')).data as Map)['metrics']['transactions'], salesBefore, reason: 'orders are not sales');
+  });
 }

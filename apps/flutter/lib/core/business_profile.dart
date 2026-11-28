@@ -18,6 +18,7 @@ class BusinessProfile {
     this.stockNote,
     this.hiddenNav = const {},
     this.navLabels = const {},
+    this.hasOrders = false,
   });
 
   final String key;
@@ -44,6 +45,9 @@ class BusinessProfile {
   /// Navigation id -> the word this business uses for it.
   final Map<String, String> navLabels;
 
+  /// Takes custom work: orders with stages, due dates and deposits, plus customer measurements (the tailoring pack).
+  final bool hasOrders;
+
   static const general = BusinessProfile(key: 'general_store', label: 'General store / wholesale', blurb: 'Mixed goods, bought in and sold on.');
 
   static const List<BusinessProfile> all = [
@@ -61,6 +65,7 @@ class BusinessProfile {
       descriptionHint: 'e.g. Ankara, 6 yards per piece, blue/gold',
       stockNote: 'Stock is counted in whole pieces, rolls or bundles (for example one 6-yard piece), not in part-yards.',
       navLabels: {'inventory': 'Fabrics', 'purchases': 'Buying fabric', 'credit': 'Owed to you'},
+      hasOrders: true,
     ),
     BusinessProfile(key: 'restaurant', label: 'Restaurant / food service', blurb: 'Menu items and ingredients.', itemSingular: 'Menu item', itemPlural: 'Menu', navLabels: {'inventory': 'Menu & stock'}),
     BusinessProfile(key: 'hardware', label: 'Hardware store', blurb: 'Tools and building materials.'),

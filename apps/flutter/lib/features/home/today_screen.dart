@@ -22,6 +22,7 @@ class TodayScreen extends ConsumerStatefulWidget {
 
 class _TodayScreenState extends ConsumerState<TodayScreen> {
   Map<String, dynamic>? _d;
+  Map<String, dynamic>? _orders;
   String? _error;
   bool _loading = true;
 
@@ -37,6 +38,13 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       final r = await client.get('/dashboard');
       _d = Map<String, dynamic>.from(r.data as Map);
       _error = null;
+      if (ref.read(businessProfileProvider).hasOrders) {
+        try {
+          _orders = Map<String, dynamic>.from((await client.get('/orders/summary')).data as Map);
+        } catch (_) {
+          // the orders card just stays hidden; the rest of Home is unaffected
+        }
+      }
     } catch (e) {
       _error = explain(e);
     }
@@ -63,7 +71,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
 
+    final ord = _orders;
     final needs = <(IconData, String, String, String)>[
+      if (ord != null && (ord['overdue'] ?? 0) != 0) (Icons.event_busy, 'Orders overdue', '${ord['overdue']} order(s) past their due date', 'orders'),
       if (_num(credit['overdue']) > 0) (Icons.schedule, 'Payments overdue', '${money(credit['overdue'])} from ${credit['customers_owing'] ?? 0} customer(s)', 'credit'),
       if (profile.tracksStock && (inv['low_stock'] ?? 0) != 0) (Icons.inventory_2_outlined, 'Running low', '${inv['low_stock']} item(s) to reorder', 'inventory'),
       if (profile.tracksStock && (inv['out_of_stock'] ?? 0) != 0) (Icons.remove_shopping_cart_outlined, 'Out of stock', '${inv['out_of_stock']} item(s)', 'inventory'),
@@ -74,6 +84,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final sold = (m['transactions'] ?? 0) != 0 || ((_d?['recent_sales'] as List?)?.isNotEmpty ?? false);
     final steps = <(String, bool, VoidCallback)>[
       ('Tell us your kind of business', true, () {}),
+      if (profile.hasOrders) ('Open your first order', ord != null && ((ord['open'] ?? 0) != 0 || _num(ord['received_this_month']) > 0), () => widget.onGo('orders')),
       ('Add your first ${profile.itemSingular.toLowerCase()}', products, widget.onAddItem),
       ('Add a customer', customers, () => widget.onGo('customers')),
       ('Record your first sale', sold, () => widget.onGo('pos')),
@@ -112,6 +123,33 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
             ),
           ),
         ],
+        if (ord != null) ...[
+          const SizedBox(height: 12),
+          Card(
+            key: const Key('home-orders'),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => widget.onGo('orders'),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(child: Text('Orders', style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
+                    const Icon(Icons.chevron_right),
+                  ]),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(child: _Stat('${ord['open'] ?? 0}', 'in progress')),
+                    Expanded(child: _Stat('${ord['due_this_week'] ?? 0}', 'due this week')),
+                    Expanded(child: _Stat(money(ord['owed']), 'owed on orders')),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text('Received on orders this month: ${money(ord['received_this_month'])}', key: const Key('home-orders-received'), style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant)),
+                ]),
+              ),
+            ),
+          ),
+        ],
         if (_d == null && _error != null && !_loading)
           Padding(padding: const EdgeInsets.only(top: 12), child: Text('$_error Your shortcuts below still work.', key: const Key('home-offline'), style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant))),
         if (needs.isNotEmpty) ...[
@@ -138,6 +176,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
           crossAxisSpacing: 10,
           childAspectRatio: 1.05,
           children: [
+            if (profile.hasOrders) _Tile('tile-order', Icons.checklist_rtl_outlined, 'New order', () => widget.onGo('orders')),
             _Tile('tile-sale', Icons.point_of_sale, profile.navLabels['pos'] ?? 'New sale', () => widget.onGo('pos')),
             if (w.isManager) _Tile('tile-item', Icons.add_box_outlined, 'Add ${profile.itemSingular.toLowerCase()}', widget.onAddItem),
             _Tile('tile-customer', Icons.person_add_alt, 'New customer', () => widget.onGo('customers')),
@@ -178,6 +217,17 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   }
 
   static double _num(Object? v) => double.tryParse('${v ?? 0}') ?? 0;
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat(this.value, this.label);
+  final String value;
+  final String label;
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(value, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
+      ]);
 }
 
 class _Tile extends StatelessWidget {

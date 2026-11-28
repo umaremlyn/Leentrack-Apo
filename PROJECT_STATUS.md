@@ -382,3 +382,10 @@ Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or star
 * Theme, Home screen, sections navigation with centre +, plain labels, receipt sharing (share_plus). Hero-tag clash between the shell + and a screen's own add button found by rendering and fixed.
 * Tests actually run: Flutter 102 passed / 1 skipped (new: Home numbers and offline behaviour, + sheet, sections reach every screen, every destination is in exactly one section, receipt share); Flutter e2e against real PHP+MySQL 12/12. Backend untouched this step (PHP suite last run green, 347 tests).
 * Not verified on a device. Step B (tailoring pack) needs new tables and is not started.
+
+
+## Session 33 — Step B: tailoring pack
+* Migration 0017 (measurement_sets, work_orders, work_order_payments, work_order_events), OrderService/OrderController, routes, permissions; account purge/export extended (a guard test caught the missing tables); install bundle and `catch-up-from-0017.sql` regenerated.
+* App: Orders (list with stage filters, detail with stages/payments/history, new-order form), measurement templates and form, customer actions, Orders on Home, "+" shortcut, share an order as text.
+* Tests actually run: PHP OrderTest 17 tests / 229 assertions (incl. 4 deliberate breaks of the money, collection, tenancy and retry rules, each caught); Flutter 114 passed / 1 skipped (11 new); Flutter e2e against real PHP+MySQL 13/13. Full PHP suite re-run after the last change: see below.
+* Defects found by tests and fixed this session: MySQL JSON column re-sorted measurement names (now ordered text); orders list row overflowed on a narrow phone; account deletion/export did not know the new tables.

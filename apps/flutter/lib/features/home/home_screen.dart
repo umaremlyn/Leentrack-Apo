@@ -16,6 +16,8 @@ import '../inventory/inventory_screen.dart';
 import '../inventory/product_form.dart';
 import 'today_screen.dart';
 import '../onboarding/business_type_screen.dart';
+import '../orders/order_form.dart';
+import '../orders/orders_screen.dart';
 import 'more_screen.dart';
 import '../locations/locations_screen.dart';
 import '../pos/pos_screen.dart';
@@ -72,6 +74,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _addItem() => Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => const ProductFormPage()));
 
   List<QuickAction> _quick(bool manager, BusinessProfile profile) => [
+        if (profile.hasOrders) QuickAction('order', 'New order', Icons.checklist_rtl_outlined, () => Navigator.of(context).push(MaterialPageRoute<Object?>(builder: (_) => const OrderFormPage()))),
         QuickAction('sale', profile.navLabels['pos'] ?? 'New sale', Icons.point_of_sale, () => setState(() => _selected = 'pos')),
         if (manager) QuickAction('item', 'Add ${profile.itemSingular.toLowerCase()}', Icons.add_box_outlined, _addItem),
         QuickAction('customer', 'New customer', Icons.person_add_alt, () => setState(() => _selected = 'customers')),
@@ -80,6 +83,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ];
 
   Widget _body(String id, String role, BusinessProfile profile) => switch (id) {
+        'orders' => const OrdersScreen(),
         'home' => TodayScreen(onGo: (id) => setState(() => _selected = id), onAddItem: _addItem),
         'records' || 'money' || 'more' => _hub(id, role, profile),
         'pos' => const PosScreen(),

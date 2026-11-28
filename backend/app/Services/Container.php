@@ -104,6 +104,7 @@ final class Container
     public function expenseRepo(): ExpenseRepository { return $this->once('expRepo', fn () => new ExpenseRepository($this->app->pdo())); }
     public function reportRepo(): ReportRepository { return $this->once('repRepo', fn () => new ReportRepository($this->app->pdo(), (int) ($this->app->config['report_max_rows'] ?? ReportRepository::MAX_REPORT_ROWS))); }
     public function expenses(): ExpenseService { return $this->once('expenses', fn () => new ExpenseService($this->expenseRepo(), $this->catalog(), $this->audit())); }
+    public function orders(): OrderService { return $this->once('orders', fn () => new OrderService($this->app->pdo(), $this->saleRepo(), $this->audit())); }
     public function profit(): ProfitService { return $this->once('profit', fn () => new ProfitService($this->reportRepo(), $this->saleRepo())); }
     public function dashboard(): DashboardService { return $this->once('dash', fn () => new DashboardService($this->reportRepo(), $this->catalog(), $this->saleRepo(), $this->profit(), $this->credit(), $this->purchaseRepo())); }
 

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use LeenTrack\Core\{Lazy, Router};
-use LeenTrack\Http\Controllers\{AdminController, AuthController, BusinessController, CatalogController, CustomerController, FinanceController, HealthController, PurchaseController, TransferController, ReportController, BillingController, SyncController, SaleController, LocationController, MeController, StaffController};
+use LeenTrack\Http\Controllers\{AdminController, AuthController, BusinessController, CatalogController, CustomerController, FinanceController, OrderController, HealthController, PurchaseController, TransferController, ReportController, BillingController, SyncController, SaleController, LocationController, MeController, StaffController};
 use LeenTrack\Services\Container;
 
 /**
@@ -24,6 +24,7 @@ return static function (Router $r, Container $c): void {
     $rep = new Lazy(fn () => new ReportController($c->reports()));
     $bill = new Lazy(fn () => new BillingController($c->billing()));
     $syn = new Lazy(fn () => new SyncController($c->sync(), $c->syncPull()));
+    $ord = new Lazy(fn () => new OrderController($c->orders()));
     $fin = new Lazy(fn () => new FinanceController($c->expenses(), $c->profit(), $c->dashboard()));
     $admin = new Lazy(fn () => new AdminController($c->admin(), $c->jobs(), $c->app()->config));
 
@@ -122,6 +123,20 @@ return static function (Router $r, Container $c): void {
     $r->get('/customers/{id}/sales', [$sale, 'customerSales'], ['auth', 'tenant']);
     $r->get('/businesses/{id}/branding', [$sale, 'brandingShow'], ['auth', 'tenant:path']);
     $r->put('/businesses/{id}/branding', [$sale, 'brandingSave'], ['auth', 'tenant:path']);
+
+    // --- tailoring pack: measurements and work orders ---
+    $r->get('/measurements', [$ord, 'measurementIndex'], ['auth', 'tenant']);
+    $r->post('/measurements', [$ord, 'measurementCreate'], ['auth', 'tenant']);
+    $r->patch('/measurements/{id}', [$ord, 'measurementUpdate'], ['auth', 'tenant']);
+    $r->delete('/measurements/{id}', [$ord, 'measurementDelete'], ['auth', 'tenant']);
+    $r->get('/orders/summary', [$ord, 'summary'], ['auth', 'tenant']);
+    $r->get('/orders', [$ord, 'index'], ['auth', 'tenant']);
+    $r->post('/orders', [$ord, 'create'], ['auth', 'tenant']);
+    $r->get('/orders/{id}', [$ord, 'show'], ['auth', 'tenant']);
+    $r->patch('/orders/{id}', [$ord, 'update'], ['auth', 'tenant']);
+    $r->post('/orders/{id}/stage', [$ord, 'stage'], ['auth', 'tenant']);
+    $r->post('/orders/{id}/payments', [$ord, 'pay'], ['auth', 'tenant']);
+    $r->post('/orders/{id}/cancel', [$ord, 'cancel'], ['auth', 'tenant']);
 
     // --- expenses, profit, dashboard ---
     $r->get('/expenses', [$fin, 'expenseIndex'], ['auth', 'tenant']);

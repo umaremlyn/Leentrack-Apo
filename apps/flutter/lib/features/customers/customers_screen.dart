@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/money.dart';
+import '../../app/business_type.dart';
+import '../orders/measurements.dart';
+import '../orders/order_form.dart';
 import '../pos/pos_service.dart';
 
 class CustomersScreen extends ConsumerStatefulWidget {
@@ -19,6 +22,7 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     final w = ref.watch(sessionProvider).work!;
     ref.watch(syncProvider);
     final rows = w.db.customers(search: _q);
+    final hasOrders = ref.watch(businessProfileProvider).hasOrders;
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(key: const Key('add-customer'), onPressed: _add, icon: const Icon(Icons.person_add_alt), label: const Text('New customer')),
       body: Column(children: [
@@ -36,11 +40,40 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
                       title: Text(c['name'] as String),
                       subtitle: Text([c['phone'], c['email']].whereType<String>().join(' · ')),
                       trailing: c['local_only'] == 1 ? const Chip(label: Text('Not synced yet')) : Text(Cents.pretty(c['total_spent'] as int)),
+                      onTap: hasOrders ? () => _actions(c) : null,
                     );
                   },
                 ),
         ),
       ]),
+    );
+  }
+
+  /// Tailoring: from a customer, start an order or look at / take their measurements.
+  void _actions(Map<String, Object?> c) {
+    if (c['local_only'] == 1) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This customer is still waiting to sync. Try again in a moment.')));
+      return;
+    }
+    final id = c['id'] as String;
+    final name = c['name'] as String;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)), subtitle: Text('${c['phone'] ?? ''}')),
+          ListTile(key: const Key('cust-order'), leading: const Icon(Icons.checklist_rtl_outlined), title: const Text('New order'), onTap: () {
+            Navigator.pop(sheet);
+            Navigator.of(context).push(MaterialPageRoute<Object?>(builder: (_) => OrderFormPage(customerId: id, customerName: name)));
+          }),
+          ListTile(key: const Key('cust-measure'), leading: const Icon(Icons.straighten), title: const Text('Measurements'), onTap: () {
+            Navigator.pop(sheet);
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MeasurementsPage(customerId: id, customerName: name)));
+          }),
+          const SizedBox(height: 8),
+        ]),
+      ),
     );
   }
 

@@ -36,7 +36,7 @@ final class AccountService
         'sale_edits', 'loyalty_ledger', 'debt_repayments', 'sale_items', 'sales',
         'purchase_receipt_items', 'purchase_receipts', 'purchase_order_items', 'supplier_payments', 'purchase_orders', 'suppliers',
         'transfer_items', 'transfers', 'stock_movements', 'stock_levels',
-        'expenses', 'expense_categories', 'sync_operations', 'products', 'categories',
+        'expenses', 'expense_categories', 'work_order_events', 'work_order_payments', 'work_orders', 'measurement_sets', 'sync_operations', 'products', 'categories',
         'customers', 'customer_groups', 'loyalty_settings', 'stock_alert_settings', 'business_branding', 'document_sequences',
         'member_outlets', 'business_members', 'audit_logs', 'locations',
     ];
@@ -56,6 +56,7 @@ final class AccountService
         'sales' => ['sales', 'created_at, id', []], 'sale_items' => ['sale_items', 'id', []], 'debt_repayments' => ['debt_repayments', 'id', []], 'sale_edits' => ['sale_edits', 'id', []],
         'expense_categories' => ['expense_categories', 'id', []], 'expenses' => ['expenses', 'id', []],
         'suppliers' => ['suppliers', 'id', []], 'purchase_orders' => ['purchase_orders', 'id', []], 'purchase_order_items' => ['purchase_order_items', 'id', []],
+        'measurement_sets' => ['measurement_sets', 'id', []], 'work_orders' => ['work_orders', 'id', []], 'work_order_payments' => ['work_order_payments', 'id', []], 'work_order_events' => ['work_order_events', 'id', []],
         'transfers' => ['transfers', 'id', []], 'transfer_items' => ['transfer_items', 'id', []],
         'purchase_receipts' => ['purchase_receipts', 'id', []], 'supplier_payments' => ['supplier_payments', 'id', []], 'payments' => ['payments', 'created_at, id', []], 'sync_operations' => ['sync_operations', 'id', []], 'stock_alert_settings' => ['stock_alert_settings', 'business_id', []],
         'purchase_receipt_items' => ['purchase_receipt_items', 'receipt_id, item_id', [], 'x.* FROM purchase_receipt_items x JOIN purchase_receipts r ON r.id = x.receipt_id WHERE r.business_id = ?'],

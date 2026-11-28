@@ -189,3 +189,25 @@ Owner only: `GET|PUT /businesses/{id}/alert-settings {enabled, email, frequency:
 
 ## Phase 4 — implemented (offline sync) — full contract in docs/14_SYNC_PROTOCOL.md
 `GET /sync/info` · `POST /sync/push {device_id, device_time, operations[≤100]}` · `POST /sync/pull {cursors, limit, resources}` · `GET /sync/operations[?status=attention|conflict|rejected|applied|discarded]` · `POST /sync/operations/{id}/retry|accept-prices|discard`. Also: `POST /sales` accepts an optional `expected_total` (409 `price_changed` when the total is different now).
+
+
+## Tailoring pack (measurements and work orders) — Session 33
+
+Staging only until the owner decides otherwise. Orders are **not sales**: they never touch stock, the sales list or the dashboard's "earned" figure; money received on an order is tracked on the order (`work_order_payments`) and reported by `GET /orders/summary`.
+
+Permissions: `orders.read|write`, `measurements.read|write` for every member (a cashier takes orders, payments and measurements); `orders.cancel` for owner/manager. Everything is scoped to the caller's business and, when restricted, to their outlets.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/measurements?customer_id=` | newest first |
+| POST | `/measurements` | `{customer_id,label,unit:in\|cm,fields:{Neck:"15.5",…},notes?}`; values 0–999.99, stored as 2-dp strings in the order sent (blank = not measured); ≤40 fields |
+| PATCH / DELETE | `/measurements/{id}` | DELETE is a soft delete; orders that use it keep showing it |
+| GET | `/orders?status=open\|closed\|all&stage=&customer_id=&overdue=1&search=` | default `open`; unknown filters → 422; rows carry `paid`, `balance`, `is_overdue` |
+| GET | `/orders/summary` | `{open,by_stage,overdue,due_this_week,owed,received_this_month}` (all computed here) |
+| POST | `/orders` | `{customer_id,title,details?,total_amount,due_date?,measurement_id?,outlet_id?,deposit_amount?,deposit_method?,client_operation_id}` → 201, or **200 + `meta.replayed=true`** when the same operation id is sent again (different content → 409 `idempotency_conflict`) |
+| GET / PATCH | `/orders/{id}` | detail adds `payments[]`, `events[]`, `measurement`; PATCH cannot set a price below what is paid; a closed order is 409 `closed` |
+| POST | `/orders/{id}/stage` | `{stage: received\|cutting\|sewing\|fitting\|ready\|collected, note?}`; any working stage may follow any other (back to fitting after an adjustment); `collected` needs balance 0 (409 `balance_due`) and closes the order |
+| POST | `/orders/{id}/payments` | `{amount,method,note?,client_operation_id}`; never more than the balance (422); replay-safe like credit repayments |
+| POST | `/orders/{id}/cancel` | `{reason}`; refused with 409 `has_payments` once money has been received (a refund is a human decision) |
+
+Account deletion and the data export cover all four tables (`AccountService`). Not built: refunds, order-to-sale conversion, per-garment line items, reminders to the customer, calendar view.

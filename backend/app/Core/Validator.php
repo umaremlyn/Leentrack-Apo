@@ -154,6 +154,12 @@ final class Validator
         $this->errors[$key][] = $message;
     }
 
+    /** True once any rule has failed (lets a caller skip follow-up checks that would only add noise). */
+    public function failed(): bool
+    {
+        return $this->errors !== [];
+    }
+
     public function done(): void
     {
         if ($this->errors) {
