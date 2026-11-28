@@ -11,8 +11,11 @@ typedef _FormData = ({Map<String, dynamic>? product, List<Map<String, dynamic>> 
 /// Add or edit one product or service. Online: the server checks the prices, the barcode and the plan limit.
 /// Stock is never typed over here after creation: use "Adjust stock", which records who changed it and why.
 class ProductFormPage extends ConsumerStatefulWidget {
-  const ProductFormPage({super.key, this.productId});
+  const ProductFormPage({super.key, this.productId, this.initialType});
   final String? productId;
+
+  /// 'product' or 'service' when the screen that opened this form already knows (e.g. "Add service"). Defaults to the business's usual.
+  final String? initialType;
   @override
   ConsumerState<ProductFormPage> createState() => _ProductFormPageState();
 }
@@ -27,6 +30,10 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
   final _opening = TextEditingController();
   final _reorder = TextEditingController(text: '5');
   String _type = 'product';
+  String? _expiry;
+  final _batch = TextEditingController();
+  final _duration = TextEditingController();
+  String? _rateUnit;
   String? _categoryId;
   bool _seeded = false;
   bool _saving = false;
@@ -48,7 +55,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     _categories = [...d.categories];
     final p = d.product;
     if (p == null) {
-      _type = ref.read(businessProfileProvider).defaultItemType;
+      _type = widget.initialType ?? ref.read(businessProfileProvider).defaultItemType;
       return;
     }
     _name.text = '${p['name']}';
@@ -60,6 +67,11 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     _desc.text = '${p['description'] ?? ''}';
     _reorder.text = '${p['reorder_level'] ?? 5}';
     _categoryId = p['category_id'] as String?;
+    final det = Map<String, dynamic>.from(p['details'] as Map? ?? {});
+    _expiry = det['expiry_date'] as String?;
+    _batch.text = '${det['batch_no'] ?? ''}';
+    _duration.text = det['duration_minutes'] == null ? '' : '${det['duration_minutes']}';
+    _rateUnit = det['rate_unit'] as String?;
   }
 
   @override
@@ -113,6 +125,31 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
             TextField(controller: _sku, decoration: InputDecoration(labelText: profile.skuLabel, border: const OutlineInputBorder())),
             const SizedBox(height: 12),
             TextField(controller: _desc, maxLines: 2, decoration: InputDecoration(labelText: profile.descriptionHint, border: const OutlineInputBorder())),
+            if (isProduct && profile.hasExpiry) ...[
+              const SizedBox(height: 12),
+              Row(children: [
+                Expanded(child: OutlinedButton.icon(key: const Key('pf-expiry'), onPressed: _pickExpiry, icon: const Icon(Icons.event_outlined), label: Text(_expiry == null ? 'Expiry date' : 'Expires $_expiry'), style: OutlinedButton.styleFrom(alignment: Alignment.centerLeft))),
+                if (_expiry != null) IconButton(key: const Key('pf-expiry-clear'), tooltip: 'Clear', icon: const Icon(Icons.close), onPressed: () => setState(() => _expiry = null)),
+              ]),
+              const SizedBox(height: 12),
+              TextField(key: const Key('pf-batch'), controller: _batch, decoration: const InputDecoration(labelText: 'Batch number (optional)', border: OutlineInputBorder())),
+            ],
+            if (!isProduct && profile.hasDuration) ...[
+              const SizedBox(height: 12),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: TextField(key: const Key('pf-duration'), controller: _duration, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Takes (minutes)', border: OutlineInputBorder()))),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    key: const Key('pf-rate'),
+                    initialValue: _rateUnit,
+                    decoration: const InputDecoration(labelText: 'Charged', border: OutlineInputBorder()),
+                    items: const [DropdownMenuItem<String?>(value: null, child: Text('Not set')), DropdownMenuItem<String?>(value: 'fixed', child: Text('Fixed price')), DropdownMenuItem<String?>(value: 'hour', child: Text('Per hour')), DropdownMenuItem<String?>(value: 'day', child: Text('Per day'))],
+                    onChanged: (v) => setState(() => _rateUnit = v),
+                  ),
+                ),
+              ]),
+            ],
             if (isProduct && profile.tracksStock || isProduct && _editing) ...[
               const SizedBox(height: 12),
               if (!_editing)
@@ -134,6 +171,12 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
         },
       ),
     );
+  }
+
+  Future<void> _pickExpiry() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(context: context, initialDate: _expiry == null ? now.add(const Duration(days: 365)) : (DateTime.tryParse(_expiry!) ?? now), firstDate: DateTime(now.year - 2), lastDate: DateTime(now.year + 15));
+    if (d != null) setState(() => _expiry = '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}');
   }
 
   Future<void> _newCategory() async {
@@ -191,6 +234,20 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
         if (isProduct) 'reorder_level': int.tryParse(_reorder.text.trim()) ?? 5,
         if (isProduct && !_editing && int.tryParse(_opening.text.trim()) != null) 'stock_quantity': int.parse(_opening.text.trim()),
       };
+      final profile = ref.read(businessProfileProvider);
+      final details = <String, Object?>{};
+      if (isProduct && profile.hasExpiry) {
+        details['expiry_date'] = _expiry;
+        details['batch_no'] = _batch.text.trim().isEmpty ? null : _batch.text.trim();
+      }
+      if (!isProduct && profile.hasDuration) {
+        final mins = _duration.text.trim();
+        if (mins.isNotEmpty && ((int.tryParse(mins) ?? 0) < 5 || int.parse(mins) > 1440)) throw const FormatException('How long it takes must be between 5 and 1440 minutes.');
+        details['duration_minutes'] = mins.isEmpty ? null : int.parse(mins);
+        details['rate_unit'] = _rateUnit;
+      }
+      // when editing, null clears a value; when adding there is nothing to clear, so only send what was filled in
+      if (_editing ? details.isNotEmpty : details.values.any((v) => v != null)) body['details'] = _editing ? details : {...details}..removeWhere((k, v) => v == null);
       if (!_editing) body.removeWhere((k, v) => v == null);
     } on FormatException catch (e) {
       snack(context, e.message);

@@ -36,7 +36,7 @@ final class AccountService
         'sale_edits', 'loyalty_ledger', 'debt_repayments', 'sale_items', 'sales',
         'purchase_receipt_items', 'purchase_receipts', 'purchase_order_items', 'supplier_payments', 'purchase_orders', 'suppliers',
         'transfer_items', 'transfers', 'stock_movements', 'stock_levels',
-        'expenses', 'expense_categories', 'work_order_events', 'work_order_payments', 'work_orders', 'measurement_sets', 'sync_operations', 'products', 'categories',
+        'expenses', 'expense_categories', 'work_order_events', 'work_order_payments', 'work_orders', 'measurement_sets', 'sync_operations', 'product_details', 'products', 'categories',
         'customers', 'customer_groups', 'loyalty_settings', 'stock_alert_settings', 'business_branding', 'document_sequences',
         'member_outlets', 'business_members', 'audit_logs', 'locations',
     ];
@@ -51,7 +51,7 @@ final class AccountService
     /** section => [table, ORDER BY, columns to leave out] */
     public const EXPORT_SECTIONS = [
         'locations' => ['locations', 'id', []], 'members' => ['business_members', 'id', ['invite_token_hash']],
-        'categories' => ['categories', 'id', []], 'products' => ['products', 'id', []], 'stock_levels' => ['stock_levels', 'product_id, location_id', []], 'stock_movements' => ['stock_movements', 'id', []],
+        'categories' => ['categories', 'id', []], 'products' => ['products', 'id', []], 'product_details' => ['product_details', 'product_id', []], 'stock_levels' => ['stock_levels', 'product_id, location_id', []], 'stock_movements' => ['stock_movements', 'id', []],
         'customer_groups' => ['customer_groups', 'id', []], 'customers' => ['customers', 'id', []], 'loyalty_ledger' => ['loyalty_ledger', 'id', []],
         'sales' => ['sales', 'created_at, id', []], 'sale_items' => ['sale_items', 'id', []], 'debt_repayments' => ['debt_repayments', 'id', []], 'sale_edits' => ['sale_edits', 'id', []],
         'expense_categories' => ['expense_categories', 'id', []], 'expenses' => ['expenses', 'id', []],

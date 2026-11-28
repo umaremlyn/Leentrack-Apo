@@ -16,7 +16,9 @@ import '../inventory/inventory_screen.dart';
 import '../inventory/product_form.dart';
 import 'today_screen.dart';
 import '../onboarding/business_type_screen.dart';
+import '../inventory/expiry_screen.dart';
 import '../orders/order_form.dart';
+import '../setup/business_details_screen.dart';
 import '../orders/orders_screen.dart';
 import 'more_screen.dart';
 import '../locations/locations_screen.dart';
@@ -71,20 +73,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  void _addItem() => Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => const ProductFormPage()));
+  void _addItem() => Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => const ProductFormPage(initialType: 'product')));
 
-  List<QuickAction> _quick(bool manager, BusinessProfile profile) => [
-        if (profile.hasOrders) QuickAction('order', 'New order', Icons.checklist_rtl_outlined, () => Navigator.of(context).push(MaterialPageRoute<Object?>(builder: (_) => const OrderFormPage()))),
-        QuickAction('sale', profile.navLabels['pos'] ?? 'New sale', Icons.point_of_sale, () => setState(() => _selected = 'pos')),
-        if (manager) QuickAction('item', 'Add ${profile.itemSingular.toLowerCase()}', Icons.add_box_outlined, _addItem),
-        QuickAction('customer', 'New customer', Icons.person_add_alt, () => setState(() => _selected = 'customers')),
-        if (manager) QuickAction('payment', 'Record a payment', Icons.payments_outlined, () => setState(() => _selected = 'credit')),
-        if (manager) QuickAction('expense', 'Log an expense', Icons.receipt_long_outlined, () => setState(() => _selected = 'expenses')),
-      ];
+  void _addService() => Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => const ProductFormPage(initialType: 'service')));
+
+  Future<void> _openDetails() => Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => const BusinessDetailsScreen()));
+
+  /// The big + offers this kind of business's everyday actions (see BusinessProfile.tiles for the Home shortcuts).
+  List<QuickAction> _quick(bool manager, BusinessProfile profile) {
+    VoidCallback go(String id) => () => setState(() => _selected = id);
+    final all = <String, QuickAction>{
+      'order': QuickAction('order', 'New order', Icons.checklist_rtl_outlined, () => Navigator.of(context).push(MaterialPageRoute<Object?>(builder: (_) => const OrderFormPage()))),
+      'sale': QuickAction('sale', profile.navLabels['pos'] ?? 'New sale', Icons.point_of_sale, go('pos')),
+      'invoice': QuickAction('sale', 'New invoice', Icons.request_quote_outlined, go('pos')),
+      'item': QuickAction('item', 'Add ${profile.itemSingular.toLowerCase()}', Icons.add_box_outlined, _addItem),
+      'service': QuickAction('service', 'Add service', Icons.content_cut, _addService),
+      'customer': QuickAction('customer', 'New ${profile.customerSingular.toLowerCase()}', Icons.person_add_alt, go('customers')),
+      'payment': QuickAction('payment', 'Record a payment', Icons.payments_outlined, go('credit')),
+      'expense': QuickAction('expense', 'Log an expense', Icons.receipt_long_outlined, go('expenses')),
+    };
+    const managerOnly = {'item', 'service', 'payment', 'expense'};
+    return [for (final id in profile.tiles) if (all.containsKey(id) && (manager || !managerOnly.contains(id))) all[id]!];
+  }
 
   Widget _body(String id, String role, BusinessProfile profile) => switch (id) {
         'orders' => const OrdersScreen(),
-        'home' => TodayScreen(onGo: (id) => setState(() => _selected = id), onAddItem: _addItem),
+        'expiry' => const ExpiryScreen(),
+        'home' => TodayScreen(onGo: (id) => setState(() => _selected = id), onAddItem: _addItem, onAddService: _addService, onOpenDetails: _openDetails),
         'records' || 'money' || 'more' => _hub(id, role, profile),
         'pos' => const PosScreen(),
         'customers' => const CustomersScreen(),
@@ -109,6 +124,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       extras: id != 'more'
           ? const []
           : [
+              ListTile(key: const Key('more-details'), leading: const Icon(Icons.storefront_outlined), title: const Text('Business details'), subtitle: const Text('Logo, bank details, phone'), trailing: const Icon(Icons.chevron_right), onTap: _openDetails),
               ListTile(key: const Key('more-settings'), leading: const Icon(Icons.settings_outlined), title: const Text('Settings'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()))),
               ListTile(key: const Key('more-sync'), leading: const Icon(Icons.sync), title: const Text('Sync status'), trailing: const Icon(Icons.chevron_right), onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SyncScreen()))),
               ListTile(key: const Key('more-signout'), leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: () => ref.read(sessionProvider.notifier).logout()),

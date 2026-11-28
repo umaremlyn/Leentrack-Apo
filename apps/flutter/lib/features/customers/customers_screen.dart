@@ -22,14 +22,15 @@ class _CustomersScreenState extends ConsumerState<CustomersScreen> {
     final w = ref.watch(sessionProvider).work!;
     ref.watch(syncProvider);
     final rows = w.db.customers(search: _q);
-    final hasOrders = ref.watch(businessProfileProvider).hasOrders;
+    final profile = ref.watch(businessProfileProvider);
+    final hasOrders = profile.hasOrders;
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(key: const Key('add-customer'), onPressed: _add, icon: const Icon(Icons.person_add_alt), label: const Text('New customer')),
+      floatingActionButton: FloatingActionButton.extended(key: const Key('add-customer'), onPressed: _add, icon: const Icon(Icons.person_add_alt), label: Text('New ${profile.customerSingular.toLowerCase()}')),
       body: Column(children: [
         Padding(padding: const EdgeInsets.all(8), child: TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search name or phone', border: OutlineInputBorder()), onChanged: (v) => setState(() => _q = v))),
         Expanded(
           child: rows.isEmpty
-              ? const Center(child: Text('No customers'))
+              ? Center(child: Text('No ${profile.customerPlural.toLowerCase()} yet'))
               : ListView.builder(
                   itemCount: rows.length,
                   itemBuilder: (_, i) {

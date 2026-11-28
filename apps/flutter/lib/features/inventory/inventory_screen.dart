@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/business_type.dart';
 import '../../app/providers.dart';
+import '../../core/business_profile.dart';
 import '../../core/money.dart';
 import 'product_form.dart';
 
@@ -16,9 +17,10 @@ class InventoryScreen extends ConsumerStatefulWidget {
 
 class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   String _q = '';
+  String? _kind; // beauty / services: show services or products (null = the business's usual)
 
-  Future<void> _open(String? id) async {
-    await Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => ProductFormPage(productId: id)));
+  Future<void> _open(String? id, {String? type}) async {
+    await Navigator.of(context).push(MaterialPageRoute<bool>(builder: (_) => ProductFormPage(productId: id, initialType: type)));
     if (mounted) setState(() {});
   }
 
@@ -29,12 +31,23 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     ref.watch(syncProvider);
     final locs = w.db.locations();
     final loc = locs.isEmpty ? null : locs.first['id'] as String;
-    final rows = w.db.products(search: _q, limit: 1000).toList();
+    final kind = _kind ?? profile.defaultItemType;
+    final rows = w.db.products(search: _q, limit: 1000).where((p) => !profile.hasDuration || profile.family == Family.services || p['item_type'] == kind).toList();
     final plural = profile.itemPlural.toLowerCase();
     return Scaffold(
-      floatingActionButton: w.isManager ? FloatingActionButton.extended(key: const Key('add-product'), onPressed: () => _open(null), icon: const Icon(Icons.add), label: Text('Add ${profile.itemSingular.toLowerCase()}')) : null,
+      floatingActionButton: w.isManager ? FloatingActionButton.extended(key: const Key('add-product'), onPressed: () => _open(null, type: profile.hasDuration && profile.family != Family.services ? kind : null), icon: const Icon(Icons.add), label: Text(profile.hasDuration && profile.family != Family.services ? (kind == 'service' ? 'Add service' : 'Add product') : 'Add ${profile.itemSingular.toLowerCase()}')) : null,
       body: Column(children: [
         Padding(padding: const EdgeInsets.all(8), child: TextField(decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'Search $plural', border: const OutlineInputBorder()), onChanged: (v) => setState(() => _q = v))),
+        if (profile.hasDuration && profile.family != Family.services)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: SegmentedButton<String>(
+              key: const Key('inv-kind'),
+              segments: const [ButtonSegment(value: 'service', label: Text('Services'), icon: Icon(Icons.content_cut)), ButtonSegment(value: 'product', label: Text('Products'), icon: Icon(Icons.inventory_2_outlined))],
+              selected: {kind},
+              onSelectionChanged: (s) => setState(() => _kind = s.first),
+            ),
+          ),
         if (locs.length > 1) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('Showing ${locs.first['name']}')),
         Expanded(
           child: loc == null

@@ -211,3 +211,18 @@ Permissions: `orders.read|write`, `measurements.read|write` for every member (a 
 | POST | `/orders/{id}/cancel` | `{reason}`; refused with 409 `has_payments` once money has been received (a refund is a human decision) |
 
 Account deletion and the data export cover all four tables (`AccountService`). Not built: refunds, order-to-sale conversion, per-garment line items, reminders to the customer, calendar view.
+
+
+## Trade details on items (Session 34)
+
+`product_details` (migration 0018) holds facts about an item that the till does not need and the offline sync therefore never carries.
+`POST /products` and `PATCH /products/{id}` accept an optional `details` object; every product view returns `details` (all four keys, null when unset).
+
+| Key | Applies to | Rule |
+|---|---|---|
+| `expiry_date` | products | `YYYY-MM-DD`, 2000–2100 (a past date is allowed: stock that has already expired must be recordable) |
+| `batch_no` | products | 1–60 characters |
+| `duration_minutes` | services | 5–1440 |
+| `rate_unit` | services | `fixed`, `hour` or `day` |
+
+Expiry/batch on a service, or duration/rate on a product, is refused with 422 (`details.<key>`). On PATCH only the keys sent change; `null` clears one; a record with nothing left is removed. An edit that does not mention `details` leaves them alone. `GET /products/expiring?days=90` (1–730) lists in-stock, active, un-archived products that have expired or expire within the window, soonest first, with `days_left`, `status` (`expired`|`soon`) and `meta.expired|soon`. Products with nothing in stock are not listed. Known limit: it counts the product's total stock, not just the caller's outlets, and the till does not yet refuse to sell an expired item.

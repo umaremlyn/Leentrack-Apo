@@ -29,6 +29,7 @@ final class CatalogController
 
     // products
     public function productIndex(Request $r): Response { $x = $this->products->list($r->tenant(), $r->query); return Response::ok($x['rows'], $x['meta']); }
+    public function productExpiring(Request $r): Response { $x = $this->products->expiring($r->tenant(), $r->query); return Response::ok($x['rows'], $x['meta']); }
     public function productShow(Request $r): Response { return Response::ok($this->products->get($r->tenant(), (string) $r->params['id'])); }
     public function productCreate(Request $r): Response { return Response::ok($this->products->create($r->tenant(), $r->json(), $r), [], 201); }
     public function productUpdate(Request $r): Response { return Response::ok($this->products->update($r->tenant(), (string) $r->params['id'], $r->json(), $r)); }

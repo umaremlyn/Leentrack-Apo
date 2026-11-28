@@ -23,6 +23,7 @@ const List<NavDestination> allDestinations = [
   NavDestination('dashboard', 'Overview', Icons.dashboard_outlined, 'MAIN', _mgr),
   NavDestination('pos', 'Sell', Icons.storefront_outlined, 'MAIN', _all),
   NavDestination('inventory', 'Products', Icons.inventory_2_outlined, 'STOCK', _mgr),
+  NavDestination('expiry', 'Expiry check', Icons.event_busy_outlined, 'STOCK', _mgr),
   NavDestination('purchases', 'Buying stock', Icons.shopping_bag_outlined, 'STOCK', _mgr),
   NavDestination('orders', 'Orders', Icons.checklist_rtl_outlined, 'SALES', _all),
   NavDestination('sales', 'Sales', Icons.receipt_long_outlined, 'SALES', _all),
@@ -39,7 +40,7 @@ const List<NavDestination> allDestinations = [
 List<NavDestination> destinationsFor(String role, {BusinessProfile? profile}) {
   final p = profile ?? BusinessProfile.general;
   return allDestinations
-      .where((d) => d.roles.contains(role) && !p.hiddenNav.contains(d.id) && (d.id != 'orders' || p.hasOrders))
+      .where((d) => d.roles.contains(role) && !p.hiddenNav.contains(d.id) && (d.id != 'orders' || p.hasOrders) && (d.id != 'expiry' || p.hasExpiry))
       .map((d) => p.navLabels.containsKey(d.id) ? d.withLabel(p.navLabels[d.id]!) : d)
       .toList(growable: false);
 }
@@ -55,7 +56,7 @@ class Hub {
 }
 
 const List<Hub> _hubs = [
-  Hub('records', 'Records', Icons.folder_open_outlined, ['orders', 'pos', 'customers', 'sales', 'inventory', 'purchases']),
+  Hub('records', 'Records', Icons.folder_open_outlined, ['orders', 'pos', 'customers', 'sales', 'inventory', 'expiry', 'purchases']),
   Hub('money', 'Money', Icons.account_balance_wallet_outlined, ['credit', 'expenses', 'profit', 'reports', 'dashboard']),
   Hub('more', 'More', Icons.apps_outlined, ['staff', 'locations']),
 ];

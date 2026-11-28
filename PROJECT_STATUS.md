@@ -389,3 +389,11 @@ Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or star
 * App: Orders (list with stage filters, detail with stages/payments/history, new-order form), measurement templates and form, customer actions, Orders on Home, "+" shortcut, share an order as text.
 * Tests actually run: PHP OrderTest 17 tests / 229 assertions (incl. 4 deliberate breaks of the money, collection, tenancy and retry rules, each caught); Flutter 114 passed / 1 skipped (11 new); Flutter e2e against real PHP+MySQL 13/13. Full PHP suite re-run after the last change: see below.
 * Defects found by tests and fixed this session: MySQL JSON column re-sorted measurement names (now ordered text); orders list row overflowed on a narrow phone; account deletion/export did not know the new tables.
+
+
+## Session 34 — setup steps and a different experience for each kind of business
+* Server: migration 0018 `product_details`, `details` on products, `GET /products/expiring`; purge/export coverage; installer + catch-up SQL regenerated.
+* App: `BusinessProfile` families (retail, pharmacy, beauty, services, tailoring, general), plan-driven Home (cards, tiles, + menu, checklist), Business details screen (logo, phone, address, bank details), Expiry check, Services/Products split, per-trade item form fields.
+* Tests actually run: PHP full suite OK, 371 tests / 57,733 assertions (new ProductDetailsTest, 7 tests); Flutter 128 passed / 1 skipped (new: family differences, each family's Home, checklist ticking and skipping, business details, pharmacy and service form fields, expiry screen); Flutter e2e against real PHP+MySQL 14/14.
+* Defects found by tests and fixed: details were dropped on create (closure variable); finished checklist steps and Home refresh after saving details.
+* Not verified on a device. Not done: bookings, quotes, per-delivery batches, the till refusing expired stock.

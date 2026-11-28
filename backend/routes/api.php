@@ -85,6 +85,7 @@ return static function (Router $r, Container $c): void {
     $r->post('/products', [$cat, 'productCreate'], ['auth', 'tenant']);
     $r->post('/products/import', [$cat, 'productImport'], ['auth', 'tenant', 'throttle:20,3600']);
     $r->get('/products/export', [$cat, 'productExport'], ['auth', 'tenant', 'throttle:30,3600']);
+    $r->get('/products/expiring', [$cat, 'productExpiring'], ['auth', 'tenant']);
     $r->get('/products/{id}', [$cat, 'productShow'], ['auth', 'tenant']);
     $r->patch('/products/{id}', [$cat, 'productUpdate'], ['auth', 'tenant']);
     $r->delete('/products/{id}', [$cat, 'productArchive'], ['auth', 'tenant']);

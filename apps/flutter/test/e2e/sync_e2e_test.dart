@@ -454,4 +454,29 @@ void main() {
     // an order never touches sales or stock: the dashboard's sales are unchanged by it
     expect(((await owner.get('/dashboard')).data as Map)['metrics']['transactions'], salesBefore, reason: 'orders are not sales');
   });
+
+  test('pharmacy and services details, and the business details screen, work against the real server with the exact bodies the app sends', () async {
+    String day(int n) => DateTime.now().toUtc().add(Duration(days: n)).toIso8601String().substring(0, 10);
+    // pharmacy: expiry + batch on a medicine
+    final med = await data(owner.post('/products', body: {'name': 'Amoxicillin 500mg', 'item_type': 'product', 'selling_price': '500.00', 'stock_quantity': 20, 'reorder_level': 5, 'details': {'expiry_date': day(40), 'batch_no': 'B-2041'}}));
+    expect((med['details'] as Map)['batch_no'], 'B-2041');
+    final expired = await data(owner.post('/products', body: {'name': 'Old syrup', 'item_type': 'product', 'selling_price': '300.00', 'stock_quantity': 3, 'details': {'expiry_date': day(-30)}}));
+    final r = await owner.get('/products/expiring', query: {'days': 90});
+    final rows = (r.data as List).cast<Map<String, dynamic>>();
+    expect(rows.map((e) => e['name']), ['Old syrup', 'Amoxicillin 500mg'], reason: 'expired first, then soonest');
+    expect([r.meta['expired'], r.meta['soon']], [1, 1]);
+    // clearing the date the way the form does (explicit nulls) removes it from the list
+    await owner.send('PATCH', '/products/${expired['id']}', body: {'name': 'Old syrup', 'details': {'expiry_date': null, 'batch_no': null}});
+    expect(((await owner.get('/products/expiring', query: {'days': 90})).data as List).length, 1);
+    // services: duration and how it is charged (and the server refuses expiry on a service)
+    final svc = await data(owner.post('/products', body: {'name': 'Website audit', 'item_type': 'service', 'selling_price': '25000.00', 'details': {'duration_minutes': 90, 'rate_unit': 'hour'}}));
+    expect((svc['details'] as Map)['rate_unit'], 'hour');
+    await expectLater(owner.post('/products', body: {'name': 'Bad', 'item_type': 'service', 'selling_price': '1.00', 'details': {'expiry_date': day(5)}}), throwsA(isA<ApiException>().having((e) => e.status, 'status', 422)));
+    // the business details screen: the whole record is sent, empty boxes as nulls
+    final put = {'logo_data': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'phone': '08031234567', 'email': null, 'address': '12 Market Road, Lagos', 'payment_details': 'GTBank · 0123456789 · Ada Stores', 'footer_note': null};
+    final saved = await data(owner.send('PUT', '/businesses/$bid/branding', body: put));
+    expect([saved['phone'], saved['payment_details'], saved['email']], ['08031234567', 'GTBank · 0123456789 · Ada Stores', null]);
+    expect((await data(owner.get('/businesses/$bid/branding')))['logo_data'], put['logo_data']);
+    await expectLater(owner.send('PUT', '/businesses/$bid/branding', body: {...put, 'logo_data': 'data:text/html;base64,PGI+'}), throwsA(isA<ApiException>().having((e) => e.status, 'status', 422)));
+  });
 }

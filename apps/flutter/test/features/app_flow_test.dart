@@ -11,6 +11,8 @@ import 'package:leentrack/auth/authenticated_client.dart';
 import 'package:leentrack/features/sales/sales_screen.dart';
 import 'package:leentrack/features/orders/order_detail.dart';
 import 'package:leentrack/core/money.dart';
+import 'package:leentrack/core/business_profile.dart';
+import 'package:leentrack/features/setup/business_details_screen.dart';
 import 'package:leentrack/auth/token_store.dart';
 import 'package:leentrack/data/local_db.dart';
 import 'package:leentrack/features/pos/cart_provider.dart';
@@ -38,6 +40,13 @@ class FakeServer implements HttpClientAdapter {
   bool otherSessionAlive = true;
   bool twoOutlets = false;
   String? businessType = 'general_store';
+  // setup + trade details
+  Map<String, dynamic> branding = {'logo_data': null, 'phone': null, 'email': null, 'address': null, 'payment_details': null, 'footer_note': null};
+  final brandingPuts = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> expiringRows = [
+    {'id': 'pa', 'name': 'Amoxicillin 500mg', 'batch_no': 'B1', 'expiry_date': '2026-11-01', 'days_left': -27, 'stock_quantity': 4, 'status': 'expired'},
+    {'id': 'pb', 'name': 'Paracetamol', 'batch_no': null, 'expiry_date': '2027-01-10', 'days_left': 43, 'stock_quantity': 10, 'status': 'soon'},
+  ];
   // tailoring pack
   final orderPosts = <Map<String, dynamic>>[];
   final measurementPosts = <Map<String, dynamic>>[];
@@ -127,6 +136,14 @@ class FakeServer implements HttpClientAdapter {
           bizPatches.add(Map<String, dynamic>.from(o.data as Map));
         }
         return _ok({'id': 'b1', 'name': 'Shop One', 'currency': 'NGN', 'tax_rate': '0.00', 'effective_plan': 'free'});
+      case '/businesses/b1/branding':
+        if (o.method == 'PUT') {
+          brandingPuts.add(Map<String, dynamic>.from(o.data as Map));
+          branding = Map<String, dynamic>.from(o.data as Map);
+        }
+        return _ok(branding);
+      case '/products/expiring':
+        return _ok(expiringRows, meta: {'days': 730, 'expired': expiringRows.where((r) => r['status'] == 'expired').length, 'soon': expiringRows.where((r) => r['status'] == 'soon').length});
       case '/orders/summary':
         return _ok({'open': 2, 'by_stage': {'received': 1, 'cutting': 1, 'sewing': 0, 'fitting': 0, 'ready': 0}, 'overdue': 1, 'due_this_week': 1, 'owed': '25000.00', 'received_this_month': '15000.00'});
       case '/orders':
@@ -288,7 +305,7 @@ class FakeServer implements HttpClientAdapter {
       case '/reports/credit':
         return _ok([{'customer': 'Ada', 'total_owed': '230.00'}], meta: {'columns': ['customer', 'total_owed'], 'total': 1, 'summary': {'total_owed': '230.00'}});
       case '/dashboard':
-        return _ok({'period': {'from': '2026-11-01', 'to': '2026-11-05'}, 'metrics': {'revenue_billed': '300.00', 'revenue_collected': '70.00', 'expenses': '5000.00', 'gross_profit': '120.00', 'net_profit': '-4880.00', 'transactions': 1, 'items_missing_cost': 2}, 'today': {'revenue_collected': '20.00'}, 'credit': {'outstanding': '250.00', 'overdue': '100.00', 'customers_owing': 2, 'open_sales': 2}, 'inventory': {'low_stock': 3, 'out_of_stock': 1}, 'recent_sales': []});
+        return _ok({'period': {'from': '2026-11-01', 'to': '2026-11-05'}, 'metrics': {'revenue_billed': '300.00', 'revenue_collected': '70.00', 'expenses': '5000.00', 'gross_profit': '120.00', 'net_profit': '-4880.00', 'transactions': 1, 'items_missing_cost': 2}, 'today': {'revenue_collected': '20.00'}, 'credit': {'outstanding': '250.00', 'overdue': '100.00', 'customers_owing': 2, 'open_sales': 2}, 'inventory': {'active_items': 12, 'low_stock': 3, 'out_of_stock': 1, 'value_at_cost': '5000.00', 'value_at_retail': '8000.00'}, 'top_products': [{'name': 'Soap', 'quantity': 4, 'revenue': '400.00'}, {'name': 'Rice', 'quantity': 2, 'revenue': '500.00'}], 'recent_sales': []});
       case '/sales':
         return _ok([
           {'id': 's1', 'receipt_number': 'R-0001', 'created_at': '2026-03-01T10:00:00.000Z', 'customer_name': null, 'total_amount': '200.00', 'payment_status': 'completed'},
@@ -881,6 +898,7 @@ void main() {
     expect(find.byKey(const Key('nav-pos')), findsNothing, reason: 'nothing else until the choice is made');
     await t.tap(find.byKey(const Key('type-save')), warnIfMissed: false);
     expect(server.bizPatches, isEmpty, reason: 'Continue is disabled until something is picked');
+    await t.scrollUntilVisible(find.byKey(const Key('type-tailoring')), 200, scrollable: find.byType(Scrollable).first);
     await t.tap(find.byKey(const Key('type-tailoring')));
     await t.pump();
     await t.tap(find.byKey(const Key('type-save')));
@@ -904,8 +922,8 @@ void main() {
     expect(find.text('Add service'), findsOneWidget);
   });
 
-  testWidgets('an owner whose business has an old, unrecognised type (e.g. "retail") is asked too', (t) async {
-    await boot(t, role: 'owner', businessType: 'retail');
+  testWidgets('an owner whose business has an old, unrecognised type is asked too', (t) async {
+    await boot(t, role: 'owner', businessType: 'old_free_text');
     await signIn(t);
     expect(find.text('What kind of business do you run?'), findsOneWidget);
   });
@@ -950,9 +968,10 @@ void main() {
     await signIn(t);
     await t.tap(find.byKey(const Key('quick-add')));
     await t.pumpAndSettle();
-    for (final k in ['sale', 'item', 'customer', 'payment', 'expense']) {
+    for (final k in ['sale', 'item', 'customer', 'expense']) {
       expect(find.byKey(Key('qa-$k')), findsOneWidget, reason: k);
     }
+    expect(find.byKey(const Key('qa-payment')), findsNothing, reason: 'a shop gets its own list; recording payments lives under Money');
     await t.tap(find.byKey(const Key('qa-customer')));
     await t.pumpAndSettle();
     expect(find.byKey(const Key('add-customer')), findsOneWidget);
@@ -960,7 +979,7 @@ void main() {
 
   testWidgets('Home: the server numbers, what is owed, what needs attention; offline it says so and the shortcuts still work', (t) async {
     final (server, _) = await boot(t, role: 'owner');
-    t.view.physicalSize = const Size(400, 1200);
+    t.view.physicalSize = const Size(400, 2600);
     await signIn(t);
     expect(t.widget<Text>(find.byKey(const Key('home-earned'))).data, '₦70.00', reason: 'earned = what the server says was collected, in the business currency');
     expect(find.textContaining('250.00'), findsOneWidget, reason: 'owed to you');
@@ -1262,5 +1281,227 @@ void main() {
     await t.pumpAndSettle();
     expect(shared.single, contains('ORD-0001'));
     expect(shared.single, contains('still owed ₦25,000.00'));
+  });
+
+  // ================================================================= each kind of business gets its own experience
+  /// A finished checklist step stays on the card, struck through.
+  bool stepDone(WidgetTester t, String label) => t.widget<Text>(find.text(label)).style?.decoration == TextDecoration.lineThrough;
+
+  testWidgets('every family of business has its own Home: cards, shortcuts and checklist are all different', (t) async {
+    final fam = <String, (List<String>, List<String>, List<String>)>{};
+    for (final k in ['retail', 'pharmacy', 'beauty', 'services', 'tailoring']) {
+      final p = BusinessProfile.of(k);
+      fam[k] = (p.homeCards, p.tiles, p.setupSteps);
+    }
+    for (final a in fam.keys) {
+      for (final b in fam.keys) {
+        if (a.compareTo(b) < 0) expect(fam[a], isNot(fam[b]), reason: '$a and $b would look the same');
+      }
+    }
+    expect(BusinessProfile.of('pharmacy').homeCards.first, 'expiring');
+    expect(BusinessProfile.of('services').homeCards, ['unpaid']);
+    expect(BusinessProfile.of('tailoring').homeCards.first, 'orders');
+    expect(BusinessProfile.of('retail').homeCards, contains('bestsellers'));
+    for (final k in ['supermarket', 'electronics', 'clothing', 'hardware', 'bookstore', 'automotive', 'general_store']) {
+      expect(BusinessProfile.of(k).family, Family.retail, reason: k);
+    }
+  });
+
+  Future<void> homeFor(WidgetTester t, String type, {double height = 2200}) async {
+    await boot(t, role: 'owner', businessType: type);
+    t.view.physicalSize = Size(420, height);
+    await signIn(t);
+  }
+
+  testWidgets('RETAIL Home: stock with its value, best sellers, owed; shop shortcuts; cost-price and bank-details steps', (t) async {
+    await homeFor(t, 'retail');
+    expect(find.byKey(const Key('home-stock')), findsOneWidget);
+    expect(find.textContaining('₦5,000.00 at cost'), findsOneWidget);
+    expect(find.byKey(const Key('home-best')), findsOneWidget);
+    expect(find.text('Soap'), findsWidgets);
+    expect(find.byKey(const Key('home-owed')), findsOneWidget);
+    for (final k in ['sale', 'item', 'stock', 'customer', 'expense', 'reports']) {
+      expect(find.byKey(Key('tile-$k')), findsOneWidget, reason: k);
+    }
+    expect(find.byKey(const Key('home-expiry')), findsNothing);
+    expect(find.byKey(const Key('home-unpaid')), findsNothing);
+    expect(find.text('Add cost prices so your profit is real'), findsOneWidget);
+    expect(find.text('Add your logo'), findsOneWidget);
+  });
+
+  testWidgets('PHARMACY Home: the expiry check comes first, expired stock is flagged, medicines are called medicines', (t) async {
+    await homeFor(t, 'pharmacy');
+    expect(find.byKey(const Key('home-expiry')), findsOneWidget);
+    expect(find.text('Expired medicines'), findsOneWidget);
+    expect(find.textContaining('Amoxicillin 500mg · expired 27 day(s) ago'), findsOneWidget);
+    expect(find.textContaining('Paracetamol · 43 day(s) left'), findsOneWidget);
+    expect(find.byKey(const Key('tile-expiry')), findsOneWidget);
+    expect(find.text('Add medicine'), findsOneWidget);
+    expect(find.text('Receive stock'), findsOneWidget);
+    expect(stepDone(t, 'Add expiry dates to your medicines'), isTrue, reason: 'there are expiry dates already, so that step is done');
+    expect(find.byKey(const Key('home-best')), findsNothing);
+  });
+
+  testWidgets('PHARMACY with no expiry dates yet explains what to do instead of showing an empty card', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'pharmacy');
+    server.expiringRows = [];
+    t.view.physicalSize = const Size(420, 2200);
+    await signIn(t);
+    expect(find.byKey(const Key('home-expiry-empty')), findsOneWidget);
+    expect(find.text('Add expiry dates to your medicines'), findsOneWidget);
+  });
+
+  testWidgets('PROFESSIONAL SERVICES Home: unpaid invoices lead, "Collected", clients and invoices, no stock anywhere', (t) async {
+    await homeFor(t, 'services');
+    expect(find.byKey(const Key('home-unpaid')), findsOneWidget);
+    expect(find.textContaining('₦250.00'), findsWidgets);
+    expect(find.text('Collected this month'), findsOneWidget);
+    expect(find.text('Invoices overdue'), findsOneWidget);
+    expect(find.byKey(const Key('home-stock')), findsNothing);
+    expect(find.text('Running low'), findsNothing);
+    for (final k in ['invoice', 'payment', 'customer', 'service']) {
+      expect(find.byKey(Key('tile-$k')), findsOneWidget, reason: k);
+    }
+    expect(find.text('New client'), findsOneWidget);
+    expect(stepDone(t, 'Send your first invoice'), isTrue, reason: 'there are sales on record already');
+    expect(stepDone(t, 'Add your first service'), isTrue, reason: 'the sample catalogue already has a service');
+    expect(stepDone(t, 'Add your first client'), isFalse, reason: 'no clients yet, and the step is worded for this trade');
+  });
+
+  testWidgets('BEAUTY Home: most booked & sold, clients, add a service or a product; Services and Products are separate lists', (t) async {
+    await homeFor(t, 'beauty');
+    expect(find.text('Most booked & sold this month'), findsOneWidget);
+    expect(find.byKey(const Key('tile-service')), findsOneWidget);
+    expect(find.text('New client'), findsOneWidget);
+    await t.tap(find.byKey(const Key('tab-records')));
+    await t.pumpAndSettle();
+    expect(find.text('Clients'), findsOneWidget);
+    await t.tap(find.byKey(const Key('more-inventory')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('inv-kind')), findsOneWidget);
+    expect(find.text('Delivery'), findsOneWidget, reason: 'opens on Services');
+    expect(find.text('Soap'), findsNothing);
+    await t.tap(find.text('Products'));
+    await t.pumpAndSettle();
+    expect(find.text('Soap'), findsOneWidget);
+    expect(find.text('Delivery'), findsNothing);
+  });
+
+  testWidgets('TAILORING Home still leads with orders and has its own checklist', (t) async {
+    await homeFor(t, 'tailoring');
+    expect(find.byKey(const Key('home-orders')), findsOneWidget);
+    expect(find.byKey(const Key('tile-order')), findsOneWidget);
+    expect(stepDone(t, 'Open your first order'), isTrue, reason: 'there are open orders already');
+  });
+
+  testWidgets('"Skip for now" hides the checklist and it stays hidden', (t) async {
+    await homeFor(t, 'retail');
+    await t.tap(find.byKey(const Key('setup-skip')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('home-setup')), findsNothing);
+  });
+
+  // ---- setup: business details (logo, bank details, contact)
+  testWidgets('Business details: the owner adds logo, phone, address and bank details; ALL fields are sent back; the checklist then ticks itself', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'retail', extra: [logoPickerProvider.overrideWithValue(() async => 'data:image/png;base64,iVBORw0KGgo=')]);
+    t.view.physicalSize = const Size(420, 2400);
+    await signIn(t);
+    expect(find.text('Add your bank details so customers know how to pay'), findsOneWidget);
+    await t.tap(find.text('Add your bank details so customers know how to pay'));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('bd-logo')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('bd-phone')), '08031234567');
+    await t.enterText(find.byKey(const Key('bd-address')), '12 Market Road, Lagos');
+    await t.enterText(find.byKey(const Key('bd-pay')), 'GTBank · 0123456789 · Ada Stores');
+    await t.ensureVisible(find.byKey(const Key('bd-save')));
+    await t.tap(find.byKey(const Key('bd-save')));
+    await t.pumpAndSettle();
+    expect(server.brandingPuts.single, {'logo_data': 'data:image/png;base64,iVBORw0KGgo=', 'phone': '08031234567', 'email': null, 'address': '12 Market Road, Lagos', 'payment_details': 'GTBank · 0123456789 · Ada Stores', 'footer_note': null});
+    expect(stepDone(t, 'Add your bank details so customers know how to pay'), isTrue, reason: 'ticked off after saving');
+    expect(stepDone(t, 'Add your logo'), isTrue);
+    expect(stepDone(t, 'Add your first customer'), isFalse, reason: 'steps that are not done stay open');
+  });
+
+  testWidgets('Business details: a manager can read them but cannot change them', (t) async {
+    final (server, _) = await boot(t, role: 'manager', businessType: 'retail');
+    server.branding = {...server.branding, 'phone': '0803'};
+    t.view.physicalSize = const Size(420, 2000);
+    await signIn(t);
+    await t.tap(find.byKey(const Key('tab-more')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('more-details')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('bd-readonly')), findsOneWidget);
+    expect(find.byKey(const Key('bd-save')), findsNothing);
+  });
+
+  // ---- trade details on the item form
+  testWidgets('PHARMACY product form: expiry date and batch are sent as details', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'pharmacy');
+    t.view.physicalSize = const Size(1200, 3000);
+    await signIn(t);
+    await t.tap(find.byKey(const Key('nav-inventory')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('add-product')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('pf-name')), 'Amoxicillin 500mg');
+    await t.enterText(find.byKey(const Key('pf-price')), '500');
+    await t.enterText(find.byKey(const Key('pf-opening')), '20');
+    await t.enterText(find.byKey(const Key('pf-batch')), 'B-2041');
+    await t.tap(find.byKey(const Key('pf-expiry')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('pf-save')));
+    await t.tap(find.byKey(const Key('pf-save')));
+    await t.pumpAndSettle();
+    final d = server.productPosts.single['details'] as Map;
+    expect(d['batch_no'], 'B-2041');
+    expect(d['expiry_date'], matches(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
+    expect(d.containsKey('duration_minutes'), isFalse, reason: 'duration belongs to services');
+  });
+
+  testWidgets('SERVICES product form: duration and how it is charged are sent; a silly duration is refused first', (t) async {
+    final (server, _) = await boot(t, role: 'owner', businessType: 'services');
+    t.view.physicalSize = const Size(1200, 3000);
+    await signIn(t);
+    await t.tap(find.byKey(const Key('nav-inventory')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('add-product')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('pf-opening')), findsNothing, reason: 'a service has no stock');
+    await t.enterText(find.byKey(const Key('pf-name')), 'Website audit');
+    await t.enterText(find.byKey(const Key('pf-price')), '25000');
+    await t.enterText(find.byKey(const Key('pf-duration')), '3');
+    await t.ensureVisible(find.byKey(const Key('pf-save')));
+    await t.tap(find.byKey(const Key('pf-save')));
+    await t.pumpAndSettle();
+    expect(find.textContaining('between 5 and 1440 minutes'), findsOneWidget);
+    expect(server.productPosts, isEmpty);
+    await t.enterText(find.byKey(const Key('pf-duration')), '90');
+    await t.tap(find.byKey(const Key('pf-rate')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Per hour').last);
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.byKey(const Key('pf-save')));
+    await t.tap(find.byKey(const Key('pf-save')));
+    await t.pumpAndSettle();
+    expect(server.productPosts.single['details'], {'duration_minutes': 90, 'rate_unit': 'hour'});
+  });
+
+  testWidgets('The pharmacy has an Expiry check screen; other businesses do not', (t) async {
+    await boot(t, role: 'owner', businessType: 'pharmacy');
+    await signIn(t);
+    await t.tap(find.byKey(const Key('nav-expiry')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('expiry-pa')), findsOneWidget);
+    expect(find.text('Expired'), findsOneWidget);
+  });
+
+  testWidgets('a shop has no Expiry check', (t) async {
+    await boot(t, role: 'owner', businessType: 'retail');
+    await signIn(t);
+    expect(find.byKey(const Key('nav-expiry')), findsNothing);
   });
 }
