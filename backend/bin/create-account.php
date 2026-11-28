@@ -38,7 +38,7 @@ try {
         echo "An account for $email already exists. Nothing was changed.\n";
         exit(0);
     }
-    $c->auth()->register(['email' => $email, 'password' => $password, 'full_name' => $name, 'business_name' => $shop, 'business_type' => 'retail', 'currency' => 'NGN'], $req);
+    $c->auth()->register(['email' => $email, 'password' => $password, 'full_name' => $name, 'business_name' => $shop, 'currency' => 'NGN'], $req);
     $user = $c->users()->findByEmail(strtolower($email));
     if ($user === null) { throw new RuntimeException('the account was not created'); }
     $c->users()->markEmailVerified((string) $user['id']);

@@ -82,6 +82,9 @@ class BusinessProfile {
     BusinessProfile(key: 'other', label: 'Something else', blurb: 'Start with the standard set; change it any time in Settings.'),
   ];
 
+  /// True when [key] is one of the types above. Anything else (empty, or an old free-text value) means the owner has not chosen yet.
+  static bool isKnown(String? key) => all.any((p) => p.key == key);
+
   /// Unknown or empty types get the standard set, so nothing is ever hidden by mistake.
   static BusinessProfile of(String? key) => all.firstWhere((p) => p.key == key, orElse: () => general);
 }

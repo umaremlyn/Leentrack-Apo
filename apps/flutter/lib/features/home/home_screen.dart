@@ -42,7 +42,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final type = ref.watch(businessTypeProvider);
     final profile = ref.watch(businessProfileProvider);
     // A new owner says what kind of business this is before anything else; everyone else just gets the standard set.
-    if (w.role == 'owner' && (type == null || type.isEmpty)) return const BusinessTypeScreen(firstRun: true);
+    if (w.role == 'owner' && !BusinessProfile.isKnown(type)) return const BusinessTypeScreen(firstRun: true);
     // a cashier opens straight into selling; owners and managers start from Home
     final selected = _selected ?? (w.isManager ? 'home' : 'pos');
     return AppShell(

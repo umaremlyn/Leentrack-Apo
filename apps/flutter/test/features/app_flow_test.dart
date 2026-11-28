@@ -844,6 +844,12 @@ void main() {
     expect(find.text('Add service'), findsOneWidget);
   });
 
+  testWidgets('an owner whose business has an old, unrecognised type (e.g. "retail") is asked too', (t) async {
+    await boot(t, role: 'owner', businessType: 'retail');
+    await signIn(t);
+    expect(find.text('What kind of business do you run?'), findsOneWidget);
+  });
+
   testWidgets('only an owner is asked; a cashier or manager on an untyped business just works', (t) async {
     await boot(t, role: 'manager', businessType: null);
     await signIn(t);
