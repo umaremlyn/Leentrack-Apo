@@ -330,6 +330,37 @@ final class BillingTest extends ApiTestCase
         $this->assertSame(503, $this->hook('charge.success', $this->chargeSuccess($ref2))[0], 'unconfigured: refuses rather than guessing');
     }
 
+    public function testAFeeAddedByTheProviderOnTopOfThePriceStillActivatesThePlan(): void
+    {
+        $o = $this->owner();
+        $ref = $this->started($o, 'business', 'monthly');
+        $price = $this->gw->initialised[$ref]['amount_minor'];
+        $this->gw->pay($ref, ['amount_minor' => $price + 23858, 'requested_amount_minor' => $price]);    // charged N9,238.58 for a N9,000 plan, as the live site sees it
+        [$s, $j] = $this->verify($o, $ref);
+        $this->assertSame([200, 'success', 'business'], [$s, $j['data']['payment']['status'], $j['data']['plan']]);
+        $ref2 = $this->started($o, 'business', 'monthly');
+        $this->gw->pay($ref2, ['amount_minor' => $price + 23858, 'requested_amount_minor' => $price - 1]);
+        $this->assertSame('failed', $this->verify($o, $ref2)[1]['data']['payment']['status'], 'a requested amount that is not our price is still refused');
+    }
+
+    public function testThePlusPlanIsSoldAtTheLivePricesAndGivesFortyEightHoursOfGrace(): void
+    {
+        $o = $this->owner();
+        [, $j] = $this->call('GET', '/billing/plans?currency=NGN', null, $o['token'], $o['business_id']);
+        $plus = array_values(array_filter($j['data']['plans'], fn ($p) => $p['plan'] === 'plus'))[0];
+        $this->assertSame(['3500.00', '9450.00', '33600.00'], array_map(fn ($c) => $c['total'], [$plus['cycles'][0], $plus['cycles'][1], $plus['cycles'][2]]), 'monthly, quarterly (10% off), yearly (20% off)');
+        $this->assertSame(1500, $j['data']['limits']['plus']['products']);
+        $ref = $this->started($o, 'plus', 'monthly'); $this->gw->pay($ref); $this->verify($o, $ref);
+        $this->assertSame(201, $this->call('POST', '/locations', ['name' => 'Branch'], $o['token'], $o['business_id'])[0], 'Plus allows more than one outlet');
+        Clock::freeze(new \DateTimeImmutable('2026-04-01 10:00:01', new \DateTimeZone('UTC')));    // 24 h after the end: still inside Plus's 48 h
+        $o = $this->login('owner@example.com');
+        [, $sum] = $this->call('GET', '/billing', null, $o['token'], $o['business_id']);
+        $this->assertSame(['plus', true, 48], [$sum['data']['effective_plan'], $sum['data']['in_grace'], $sum['data']['grace_hours']]);
+        Clock::freeze(new \DateTimeImmutable('2026-04-02 10:00:01', new \DateTimeZone('UTC')));
+        $o = $this->login('owner@example.com');
+        $this->assertSame('free', $this->call('GET', '/billing', null, $o['token'], $o['business_id'])[1]['data']['effective_plan']);
+    }
+
     // ================================================================================================ cron, retention
     public function testExpiredPlansAreMovedToFreeAndAccessStopsAtExpiryEvenBeforeTheJobRuns(): void
     {

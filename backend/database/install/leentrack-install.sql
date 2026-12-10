@@ -1004,6 +1004,7 @@ INSERT INTO schema_migrations (version, name, checksum, batch) VALUES ('0019', '
 --   * opt-in automatic renewal with a saved card token (auto_renewals; the token is stored encrypted, never the card number)
 ALTER TABLE businesses MODIFY plan ENUM('free','growth','plus','business') NOT NULL DEFAULT 'free';
 ALTER TABLE payments   MODIFY plan ENUM('growth','plus','business') NOT NULL;
+ALTER TABLE payments   ADD COLUMN auto_renew TINYINT(1) NOT NULL DEFAULT 0 AFTER amount_minor;   -- the owner ticked "renew automatically" for this payment
 
 CREATE TABLE plan_expiry_events (
   id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -1054,6 +1055,6 @@ CREATE TABLE auto_renewals (
   PRIMARY KEY (business_id),
   CONSTRAINT fk_ar_business FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-INSERT INTO schema_migrations (version, name, checksum, batch) VALUES ('0020', 'plus_plan_reminders_autorenew', 'e24d14bec23343752dfd197efee0b80db02333bc8feedcf315961574d591a23e', 1);
+INSERT INTO schema_migrations (version, name, checksum, batch) VALUES ('0020', 'plus_plan_reminders_autorenew', 'fa84a4ae53817b7119a5a0444930a058ccd149dc0da7670ccc830988d04d47c1', 1);
 
 -- done: 20 migrations
