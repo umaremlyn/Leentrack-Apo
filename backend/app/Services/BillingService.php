@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace LeenTrack\Services;
 
+use LeenTrack\Billing\CardVault;
 use LeenTrack\Billing\PaymentGateway;
 use LeenTrack\Billing\PriceTable;
 use LeenTrack\Core\ApiException;
@@ -36,6 +37,7 @@ final class BillingService
         private readonly AuditService $audit,
         private readonly string $callbackUrl = '',
         private readonly int $retentionYears = 7,
+        private readonly ?CardVault $vault = null,
     ) {
     }
 
@@ -93,11 +95,13 @@ final class BillingService
     {
         $t->require('billing.manage');
         $v = new Validator($body);
-        $v->only(['plan', 'cycle', 'currency']);
+        $v->only(['plan', 'cycle', 'currency', 'auto_renew']);
         $plan = $v->enum('plan', PriceTable::PLANS);
         $cycle = $v->enum('cycle', array_keys(PriceTable::CYCLES));
         $currency = $v->has('currency') ? strtoupper((string) $v->string('currency', 3, 3)) : null;
+        $auto = (bool) $v->bool('auto_renew');
         $v->done();
+        if ($auto && ($this->vault === null || !$this->vault->available())) { throw new ApiException('auto_renew_unavailable', 'Automatic renewal is not available right now. You can still pay and renew by hand.', 503); }
         $b = $this->business($t->businessId);
         $currency ??= in_array($b['currency'], PriceTable::currencies(), true) ? $b['currency'] : 'NGN';
         if (!in_array($currency, PriceTable::currencies(), true)) { throw ApiException::validation(['currency' => ['Supported: ' . implode(', ', PriceTable::currencies()) . '.']]); }
@@ -113,15 +117,15 @@ final class BillingService
         $amount = PriceTable::amountMinor((string) $plan, (string) $cycle, $currency);
         $id = Uuid::v4();
         $reference = 'LT-' . strtoupper(bin2hex(random_bytes(10)));
-        $this->repo->insertPayment(['id' => $id, 'business_id' => $t->businessId, 'user_id' => $t->userId, 'reference' => $reference, 'plan' => $plan, 'cycle' => $cycle, 'currency' => $currency, 'amount_minor' => $amount]);
+        $this->repo->insertPayment(['id' => $id, 'business_id' => $t->businessId, 'user_id' => $t->userId, 'reference' => $reference, 'plan' => $plan, 'cycle' => $cycle, 'currency' => $currency, 'amount_minor' => $amount, 'auto_renew' => $auto]);
         try {
             $init = $this->gateway->initialize(['email' => $email, 'amount_minor' => $amount, 'currency' => $currency, 'reference' => $reference,
-                'callback_url' => $this->callbackUrl !== '' ? $this->callbackUrl . '?reference=' . $reference : null, 'metadata' => ['business_id' => $t->businessId, 'payment_id' => $id, 'plan' => (string) $plan, 'cycle' => (string) $cycle]]);
+                'callback_url' => $this->callbackUrl !== '' ? $this->callbackUrl . '?reference=' . $reference : null, 'metadata' => ['business_id' => $t->businessId, 'payment_id' => $id, 'plan' => (string) $plan, 'cycle' => (string) $cycle, 'auto_renew' => $auto]]);
         } catch (ApiException $e) {
             $this->repo->updatePayment($id, ['status' => 'failed', 'failure_reason' => 'could_not_start']);
             throw $e;
         }
-        $this->audit->log('billing.checkout', $req, $t->userId, $t->businessId, 'payment', $id, null, ['plan' => $plan, 'cycle' => $cycle, 'amount_minor' => $amount, 'currency' => $currency]);
+        $this->audit->log('billing.checkout', $req, $t->userId, $t->businessId, 'payment', $id, null, ['plan' => $plan, 'cycle' => $cycle, 'amount_minor' => $amount, 'currency' => $currency, 'auto_renew' => $auto]);
         return ['payment' => $this->view($this->repo->payment($id) ?? []), 'authorization_url' => $init['authorization_url'], 'access_code' => $init['access_code'],
             'note' => $plan === $eff ? 'This renews your current plan: the new period is added after your current expiry.' : 'The new plan starts when the payment is confirmed.'];
     }
@@ -179,7 +183,11 @@ final class BillingService
         if ($p === null) { return 'ignored_unknown_reference'; }                                       // a reference WE did not create can never grant anything
         if ($type === 'charge.success') {
             $remote = ['status' => (string) ($d['status'] ?? ''), 'reference' => $ref, 'amount_minor' => is_int($d['amount'] ?? null) ? $d['amount'] : -1, 'currency' => strtoupper((string) ($d['currency'] ?? '')),
-                'transaction_id' => isset($d['id']) ? (string) $d['id'] : null, 'paid_at' => is_string($d['paid_at'] ?? null) ? $d['paid_at'] : null, 'customer_code' => is_string($d['customer']['customer_code'] ?? null) ? $d['customer']['customer_code'] : null];
+                'transaction_id' => isset($d['id']) ? (string) $d['id'] : null, 'paid_at' => is_string($d['paid_at'] ?? null) ? $d['paid_at'] : null, 'customer_code' => is_string($d['customer']['customer_code'] ?? null) ? $d['customer']['customer_code'] : null,
+                'requested_amount_minor' => is_int($d['requested_amount'] ?? null) && $d['requested_amount'] > 0 ? $d['requested_amount'] : null,
+                'customer_email' => is_string($d['customer']['email'] ?? null) ? strtolower($d['customer']['email']) : null,
+                'card' => is_array($d['authorization'] ?? null) && ($d['authorization']['channel'] ?? null) === 'card' && ($d['authorization']['reusable'] ?? false) === true && is_string($d['authorization']['authorization_code'] ?? null)
+                    ? ['authorization_code' => $d['authorization']['authorization_code'], 'brand' => is_string($d['authorization']['card_type'] ?? null) ? trim($d['authorization']['card_type']) : null, 'last4' => is_string($d['authorization']['last4'] ?? null) ? $d['authorization']['last4'] : null] : null];
             $after = array_merge($after, $this->settle($ref, $remote, 'webhook', null));
             return 'charge_success';
         }
@@ -228,6 +236,7 @@ final class BillingService
         $this->repo->activatePlan((string) $p['business_id'], (string) $p['plan'], Clock::sql($end), $remote['customer_code'] ?? null);
         $this->repo->updatePayment($id, ['status' => 'success', 'provider_transaction_id' => $remote['transaction_id'], 'period_start' => Clock::sql($start), 'period_end' => Clock::sql($end), 'paid_at' => Clock::sql($now), 'settled_via' => $via, 'failure_reason' => null]);
         $this->audit->log('billing.plan_activated', $req, $p['user_id'], (string) $p['business_id'], 'payment', $id, ['plan' => $b['plan'], 'plan_expiry' => $b['plan_expiry']], ['plan' => $p['plan'], 'plan_expiry' => Clock::sql($end), 'via' => $via, 'renewal' => $renewal]);
+        $this->afterPaymentRenewal($p, $b, $remote);
         $email = $p['user_id'] === null ? null : $this->repo->userEmail((string) $p['user_id']);
         $text = "Thank you. Your " . ucfirst((string) $p['plan']) . " plan for {$b['name']} is active until " . $end->format('j F Y') . ".\n\nAmount: {$p['currency']} " . Money::ofMinor((int) $p['amount_minor'])->toString() . "\nReference: {$p['reference']}\n";
         return $email === null ? [] : [fn () => $this->mailer->send($email, 'Your LeenTrack ' . ucfirst((string) $p['plan']) . ' plan is active', $text)];
@@ -239,6 +248,107 @@ final class BillingService
         $this->repo->updatePayment((string) $p['id'], ['status' => 'failed', 'failure_reason' => $reason]);
         $this->audit->log('billing.payment_rejected', $req, $p['user_id'], $p['business_id'], 'payment', (string) $p['id'], null, ['reason' => $reason]);
         return [];
+    }
+
+    // ================================================================================================ automatic renewal (opt-in)
+    /**
+     * Called inside settle(), after a payment is accepted. A payment made by automatic renewal records its success. A checkout where the owner ticked
+     * "renew automatically" saves the card token ONLY when the provider says the card is reusable AND the payer's e-mail is the owner's: a staff
+     * member's or a stranger's card is never kept for charging later. The token is stored encrypted; the card number is never seen.
+     * @param array<string,mixed> $p @param array<string,mixed> $b @param array<string,mixed> $remote
+     */
+    private function afterPaymentRenewal(array $p, array $b, array $remote): void
+    {
+        $bid = (string) $p['business_id'];
+        if (str_starts_with((string) $p['reference'], 'LT-AR-')) { $this->repo->setRenewalResult($bid, 'success', null); return; }
+        if (!(int) $p['auto_renew'] || $this->vault === null || !$this->vault->available()) { return; }
+        $card = $remote['card'] ?? null;
+        $ownerEmail = strtolower((string) ($this->repo->userEmail((string) $b['owner_user_id']) ?? ''));
+        if (!is_array($card) || $ownerEmail === '' || ($remote['customer_email'] ?? null) !== $ownerEmail) { return; }   // not reusable, or not the owner's card: nothing is saved
+        $this->repo->saveRenewal($bid, (string) $b['owner_user_id'], $ownerEmail, $this->vault->seal((string) $card['authorization_code']), $card['brand'] ?? null, $card['last4'] ?? null, (string) $p['plan'], (string) $p['cycle'], (string) $p['currency']);
+    }
+
+    /** @return array<string,mixed> */
+    public function autoRenewStatus(TenantContext $t): array
+    {
+        $t->require('billing.manage');
+        $r = $this->repo->renewal($t->businessId);
+        return ['available' => $this->vault !== null && $this->vault->available() && $this->gateway->isConfigured(), 'enabled' => $r !== null && $r['status'] === 'active',
+            'plan' => $r['plan'] ?? null, 'cycle' => $r['cycle'] ?? null, 'currency' => $r['currency'] ?? null, 'card_brand' => $r['card_brand'] ?? null, 'card_last4' => $r['card_last4'] ?? null,
+            'last_result' => $r['last_result'] ?? null, 'needs_review' => ($r['last_result'] ?? null) === 'needs_review'];
+    }
+
+    /** @return array<string,mixed> */
+    public function autoRenewOff(TenantContext $t, Request $req): array
+    {
+        $t->require('billing.manage');
+        $had = $this->repo->deleteRenewal($t->businessId);
+        if ($had) { $this->audit->log('billing.auto_renew_off', $req, $t->userId, $t->businessId, 'business', $t->businessId); }
+        return $this->autoRenewStatus($t);
+    }
+
+    /**
+     * Cron entry: charge the saved card of businesses whose plan ends within a day (through the end of grace). Rules ported from the live site:
+     * at most 2 tries per end date, at least 20 hours apart; an outcome we cannot know (timeout, provider error) is NEVER retried and is flagged
+     * for review, because a retry could charge twice; the reference is fixed per business + end date + try, so even a repeated run cannot double-charge.
+     * The attempt is written BEFORE the charge, so a crash in the middle cannot lead to a second charge either.
+     * @return array{checked:int,charged:int,failed:int,needs_review:int,skipped:int}
+     */
+    public function runAutoRenew(): array
+    {
+        $out = ['checked' => 0, 'charged' => 0, 'failed' => 0, 'needs_review' => 0, 'skipped' => 0];
+        if ($this->vault === null || !$this->vault->available() || !$this->gateway->isConfigured()) { return $out; }
+        $now = Clock::now();
+        $nowSql = Clock::sql($now);
+        foreach ($this->repo->renewalCandidates($nowSql) as $r) {
+            $out['checked']++;
+            $bid = (string) $r['business_id'];
+            $expiry = (string) $r['plan_expiry'];
+            $same = $r['for_expiry'] !== null && strtotime((string) $r['for_expiry'] . ' UTC') === strtotime($expiry . ' UTC');
+            $attempts = $same ? (int) $r['attempts'] : 0;
+            if ($same && ($r['last_result'] === 'needs_review' || $r['last_result'] === 'pending' || $attempts >= 2
+                || ($r['last_attempt_at'] !== null && $now->getTimestamp() - strtotime((string) $r['last_attempt_at'] . ' UTC') < 20 * 3600))) { $out['skipped']++; continue; }
+            $token = $this->vault->open((string) $r['authorization_enc']);
+            $tryNo = $attempts + 1;
+            $ref = 'LT-AR-' . strtoupper(substr(hash('sha256', $bid . '|' . $expiry . '|' . $tryNo), 0, 20));
+            if ($token === null || !in_array($r['currency'], PriceTable::currencies(), true)) {
+                $this->repo->setRenewalAttempt($bid, $expiry, $tryNo, $nowSql, 'failed', 'The saved card cannot be used.');
+                $out['failed']++; continue;
+            }
+            $amount = PriceTable::amountMinor((string) $r['plan'], (string) $r['cycle'], (string) $r['currency']);
+            $id = Uuid::v4();
+            Db::transaction($this->pdo, function () use ($r, $bid, $id, $ref, $amount, $expiry, $tryNo, $nowSql) {
+                $this->repo->insertPayment(['id' => $id, 'business_id' => $bid, 'user_id' => $r['user_id'], 'reference' => $ref, 'plan' => $r['plan'], 'cycle' => $r['cycle'], 'currency' => $r['currency'], 'amount_minor' => $amount, 'auto_renew' => 1]);
+                $this->repo->setRenewalAttempt($bid, $expiry, $tryNo, $nowSql, 'pending', null);        // recorded BEFORE money moves
+            });
+            try {
+                $c = $this->gateway->chargeAuthorization(['email' => $r['email'], 'amount_minor' => $amount, 'currency' => $r['currency'], 'reference' => $ref, 'authorization_code' => $token,
+                    'metadata' => ['business_id' => $bid, 'payment_id' => $id, 'plan' => $r['plan'], 'cycle' => $r['cycle'], 'auto_renew' => true]]);
+            } catch (\Throwable $e) {
+                $this->repo->setRenewalResult($bid, 'needs_review', 'The provider did not answer; check the payment before anything is retried.');
+                $this->audit->log('billing.auto_renew_unknown', null, null, $bid, 'payment', $id, null, ['reference' => $ref]);
+                $out['needs_review']++; continue;
+            }
+            if ($c['status'] === 'failed') {
+                $this->repo->updatePayment($id, ['status' => 'failed', 'failure_reason' => 'declined']);
+                $this->repo->setRenewalResult($bid, 'failed', $c['message'] ?? 'The card was declined.');
+                $this->audit->log('billing.auto_renew_failed', null, null, $bid, 'payment', $id, null, ['reference' => $ref, 'try' => $tryNo]);
+                $to = (string) $r['owner_email'];
+                if ($to !== '') { try { $this->mailer->send($to, 'We could not renew your LeenTrack plan', "Hello,\n\nWe tried to renew the " . ucfirst((string) $r['plan']) . " plan for {$r['business_name']} with your saved card, but it was not accepted. Please renew by hand so nothing stops: " . ($this->callbackUrl !== '' ? preg_replace('~/billing/.*$~', '/billing', $this->callbackUrl) : '') . "\n\nYou can turn automatic renewal off in Billing at any time."); } catch (\Throwable) { } }
+                $out['failed']++; continue;
+            }
+            if ($c['status'] === 'pending') { $out['charged']++; continue; }                                 // the webhook (or the owner's verify) will settle it
+            try {
+                $remote = $this->gateway->verify($ref);                                                      // never trust the charge answer alone: ask the provider
+                $after = [];
+                Db::transaction($this->pdo, function () use ($ref, $remote, &$after) { $after = $this->settle($ref, $remote, 'verify', null); });
+                foreach ($after as $f) { $f(); }
+                $out['charged']++;
+            } catch (\Throwable $e) {
+                $out['charged']++;                                                                           // charged; settling will happen from the webhook or the owner's verify
+            }
+        }
+        return $out;
     }
 
     // ================================================================================================ cron

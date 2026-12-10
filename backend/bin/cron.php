@@ -27,6 +27,7 @@ $c = new Container($app);
 $handlers = [
     'housekeeping' => fn () => (new LeenTrack\Services\HousekeepingService($app->pdo()))->run() + ['job_runs' => $c->jobs()->prune()],
     'expire-plans' => fn () => $c->billing()->expirePlans(),
+    'auto-renew' => fn () => $c->billing()->runAutoRenew(),
     'plan-reminders' => fn () => $c->planReminders()->runDue(),
     'purge-accounts' => fn () => $c->account()->purgeDue(),
     'low-stock-alert' => fn () => $c->stockAlerts()->runDue(),

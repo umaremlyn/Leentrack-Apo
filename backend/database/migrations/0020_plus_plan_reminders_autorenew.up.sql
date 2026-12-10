@@ -5,6 +5,7 @@
 --   * opt-in automatic renewal with a saved card token (auto_renewals; the token is stored encrypted, never the card number)
 ALTER TABLE businesses MODIFY plan ENUM('free','growth','plus','business') NOT NULL DEFAULT 'free';
 ALTER TABLE payments   MODIFY plan ENUM('growth','plus','business') NOT NULL;
+ALTER TABLE payments   ADD COLUMN auto_renew TINYINT(1) NOT NULL DEFAULT 0 AFTER amount_minor;   -- the owner ticked "renew automatically" for this payment
 
 CREATE TABLE plan_expiry_events (
   id               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

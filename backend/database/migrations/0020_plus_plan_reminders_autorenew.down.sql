@@ -5,3 +5,4 @@ UPDATE businesses SET plan = 'growth' WHERE plan = 'plus';
 UPDATE payments SET plan = 'growth' WHERE plan = 'plus';
 ALTER TABLE businesses MODIFY plan ENUM('free','growth','business') NOT NULL DEFAULT 'free';
 ALTER TABLE payments   MODIFY plan ENUM('growth','business') NOT NULL;
+ALTER TABLE payments   DROP COLUMN auto_renew;

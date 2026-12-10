@@ -145,7 +145,7 @@ final class Container
     public function billing(): BillingService
     {
         return $this->once('billing', fn () => new BillingService($this->app->pdo(), new BillingRepository($this->app->pdo()), $this->gateway(), $this->mailer(), $this->audit(),
-            (string) ($this->app->config['paystack']['callback_url'] ?? ''), (int) ($this->app->config['payment_retention_years'] ?? 7)));
+            (string) ($this->app->config['paystack']['callback_url'] ?? ''), (int) ($this->app->config['payment_retention_years'] ?? 7), new \LeenTrack\Billing\CardVault((string) ($this->app->config['app_key'] ?? ''))));
     }
     public function admin(): AdminService { return $this->once('admin', fn () => new AdminService($this->app->pdo(), $this->users(), $this->sessions(), $this->account(), $this->hasher(), $this->audit(), $this->limiter(), (bool) $this->app->config['rate_limit_enabled'])); }
     public function planReminders(): PlanReminderService { return $this->once('planReminders', fn () => new PlanReminderService($this->app->pdo(), $this->mailer(), (string) $this->app->config['web_url'])); }

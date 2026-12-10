@@ -7,7 +7,7 @@ use PDO;
 
 final class BillingRepository
 {
-    private const COLS = 'id,business_id,user_id,provider,reference,plan,cycle,currency,amount_minor,status,provider_transaction_id,failure_reason,period_start,period_end,paid_at,settled_via,created_at';
+    private const COLS = 'id,business_id,user_id,provider,reference,plan,cycle,currency,amount_minor,auto_renew,status,provider_transaction_id,failure_reason,period_start,period_end,paid_at,settled_via,created_at';
 
     public function __construct(private readonly PDO $pdo)
     {
@@ -16,8 +16,8 @@ final class BillingRepository
     /** @param array<string,mixed> $p */
     public function insertPayment(array $p): void
     {
-        $this->pdo->prepare('INSERT INTO payments (id,business_id,user_id,reference,plan,cycle,currency,amount_minor) VALUES (?,?,?,?,?,?,?,?)')
-            ->execute([$p['id'], $p['business_id'], $p['user_id'], $p['reference'], $p['plan'], $p['cycle'], $p['currency'], $p['amount_minor']]);
+        $this->pdo->prepare('INSERT INTO payments (id,business_id,user_id,reference,plan,cycle,currency,amount_minor,auto_renew) VALUES (?,?,?,?,?,?,?,?,?)')
+            ->execute([$p['id'], $p['business_id'], $p['user_id'], $p['reference'], $p['plan'], $p['cycle'], $p['currency'], $p['amount_minor'], (int) ($p['auto_renew'] ?? 0)]);
     }
 
     /** @return array<string,mixed>|null */
@@ -142,5 +142,52 @@ final class BillingRepository
         $st = $this->pdo->prepare('DELETE FROM payments WHERE business_id IS NULL AND created_at < ?');
         $st->execute([$olderThanSql]);
         return $st->rowCount();
+    }
+    // ---- automatic renewal (opt-in saved card) ------------------------------------------------------------------------
+    /** @return array<string,mixed>|null */
+    public function renewal(string $bid): ?array
+    {
+        $st = $this->pdo->prepare('SELECT * FROM auto_renewals WHERE business_id = ?');
+        $st->execute([$bid]);
+        return $st->fetch() ?: null;
+    }
+
+    public function saveRenewal(string $bid, string $userId, string $email, string $sealedToken, ?string $brand, ?string $last4, string $plan, string $cycle, string $currency): void
+    {
+        $this->pdo->prepare("INSERT INTO auto_renewals (business_id,user_id,email,authorization_enc,card_brand,card_last4,plan,cycle,currency,status) VALUES (?,?,?,?,?,?,?,?,?,'active')
+            ON DUPLICATE KEY UPDATE user_id=VALUES(user_id), email=VALUES(email), authorization_enc=VALUES(authorization_enc), card_brand=VALUES(card_brand), card_last4=VALUES(card_last4),
+              plan=VALUES(plan), cycle=VALUES(cycle), currency=VALUES(currency), status='active', for_expiry=NULL, attempts=0, last_attempt_at=NULL, last_result=NULL, last_error=NULL")
+            ->execute([$bid, $userId, $email, $sealedToken, $brand, $last4, $plan, $cycle, $currency]);
+    }
+
+    /** Turning it off deletes the stored card token, not just a flag. */
+    public function deleteRenewal(string $bid): bool
+    {
+        $st = $this->pdo->prepare('DELETE FROM auto_renewals WHERE business_id = ?');
+        $st->execute([$bid]);
+        return $st->rowCount() > 0;
+    }
+
+    /** @return list<array<string,mixed>> saved cards of businesses on that plan whose end date is within a day (or past it, inside grace) */
+    public function renewalCandidates(string $nowSql): array
+    {
+        $g = \LeenTrack\Services\PlanCatalog::graceHoursSql('b.plan');
+        $st = $this->pdo->prepare("SELECT r.*, b.name AS business_name, b.plan AS current_plan, b.plan_status, DATE_FORMAT(b.plan_expiry, '%Y-%m-%d %H:%i:%s.%f') AS plan_expiry, u.email AS owner_email
+            FROM auto_renewals r JOIN businesses b ON b.id = r.business_id AND b.deleted_at IS NULL
+            JOIN users u ON u.id = b.owner_user_id AND u.status = 'active'
+            WHERE r.status = 'active' AND b.plan = r.plan AND b.plan_status = 'active' AND b.plan_expiry IS NOT NULL
+              AND b.plan_expiry <= DATE_ADD(?, INTERVAL 1 DAY) AND DATE_ADD(b.plan_expiry, INTERVAL $g HOUR) > ? ORDER BY r.business_id");
+        $st->execute([$nowSql, $nowSql]);
+        return $st->fetchAll();
+    }
+
+    public function setRenewalAttempt(string $bid, string $forExpiry, int $attempts, string $nowSql, string $result, ?string $error): void
+    {
+        $this->pdo->prepare('UPDATE auto_renewals SET for_expiry = ?, attempts = ?, last_attempt_at = ?, last_result = ?, last_error = ? WHERE business_id = ?')->execute([$forExpiry, $attempts, $nowSql, $result, $error, $bid]);
+    }
+
+    public function setRenewalResult(string $bid, string $result, ?string $error): void
+    {
+        $this->pdo->prepare('UPDATE auto_renewals SET last_result = ?, last_error = ? WHERE business_id = ?')->execute([$result, $error, $bid]);
     }
 }

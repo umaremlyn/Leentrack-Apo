@@ -192,6 +192,8 @@ return static function (Router $r, Container $c): void {
     $r->get('/billing/plans', [$bill, 'plans'], ['auth', 'tenant']);
     $r->get('/billing/history', [$bill, 'history'], ['auth', 'tenant']);
     $r->post('/billing/checkout', [$bill, 'checkout'], ['auth', 'tenant', 'throttle:20,3600']);
+    $r->get('/billing/auto-renew', [$bill, 'autoRenew'], ['auth', 'tenant']);
+    $r->delete('/billing/auto-renew', [$bill, 'autoRenewOff'], ['auth', 'tenant', 'throttle:20,3600']);
     $r->post('/billing/verify', [$bill, 'verify'], ['auth', 'tenant', 'throttle:60,3600']);
     $r->post('/webhooks/paystack', [$bill, 'paystackWebhook'], ['throttle:600,60'], true);
 

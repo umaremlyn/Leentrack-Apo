@@ -17,6 +17,8 @@ final class BillingController
     public function summary(Request $r): Response { return Response::ok($this->svc->summary($r->tenant())); }
     public function history(Request $r): Response { $x = $this->svc->history($r->tenant(), $r->query); return Response::ok($x['rows'], $x['meta']); }
     public function checkout(Request $r): Response { return Response::ok($this->svc->checkout($r->tenant(), $r->json(), $r), [], 201); }
+    public function autoRenew(Request $r): Response { return Response::ok($this->svc->autoRenewStatus($r->tenant())); }
+    public function autoRenewOff(Request $r): Response { return Response::ok($this->svc->autoRenewOff($r->tenant(), $r)); }
     public function verify(Request $r): Response { return Response::ok($this->svc->verify($r->tenant(), $r->json(), $r)); }
 
     /** Public endpoint, authenticated only by the provider's signature over the raw body. Always answers quickly with a small body. */
