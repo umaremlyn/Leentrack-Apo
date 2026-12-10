@@ -361,7 +361,7 @@ final class OpsTest extends ApiTestCase
         $this->container->jobs()->run('reconcile', fn () => ['findings' => 3]);
         [$s, $j] = $this->call('GET', '/admin/jobs', null, $a['token']);
         $row = array_column($j['data'], null, 'job')['reconcile'];
-        $this->assertSame([200, 'ok', ['findings' => 3], 5], [$s, $row['last_status'], $row['last_summary'], count($j['data'])]);
+        $this->assertSame([200, 'ok', ['findings' => 3], 7], [$s, $row['last_status'], $row['last_summary'], count($j['data'])]);
         $this->assertSame(['findings' => 3], $this->call('GET', '/admin/jobs/reconcile', null, $a['token'])[1]['data'][0]['summary'], 'history is readable');
         $this->assertSame(404, $this->call('GET', '/admin/jobs/nope', null, $a['token'])[0]);
         [$s, $j] = $this->call('GET', '/admin/health', null, $a['token']);

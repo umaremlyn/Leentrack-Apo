@@ -157,6 +157,7 @@ final class CatalogTest extends ApiTestCase
     public function testSwitchingAProductOffAndOnWorksAndHidesItFromActiveFilter(): void
     {
         $o = $this->owner();
+        $this->setPlan($o['business_id'], 'plus');   // more than one outlet starts at Plus
         $p = $this->product($o);
         [$s, $j] = $this->call('PATCH', '/products/' . $p['id'], ['is_active' => false], $o['token'], $o['business_id']);
         $this->assertSame([200, false], [$s, $j['data']['is_active']]);
@@ -325,6 +326,7 @@ final class CatalogTest extends ApiTestCase
     public function testStockIsPerOutletAndRestrictedMembersSeeOnlyTheirOutlets(): void
     {
         $o = $this->owner();
+        $this->setPlan($o['business_id'], 'plus');   // more than one outlet starts at Plus
         [, $j] = $this->call('POST', '/locations', ['name' => 'Branch'], $o['token'], $o['business_id']);
         $branch = $j['data']['id'];
         $main = $this->mainLoc($o);
