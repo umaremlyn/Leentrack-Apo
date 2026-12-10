@@ -24,7 +24,7 @@ use PDO;
  */
 final class AdminService
 {
-    private const PLANS = ['free', 'growth', 'business'];
+    private const PLANS = ['free', 'growth', 'plus', 'business'];
 
     public function __construct(
         private readonly PDO $pdo,
@@ -48,7 +48,7 @@ final class AdminService
         return [
             'users' => $q('SELECT COUNT(*) FROM users WHERE deleted_at IS NULL'),
             'businesses' => $q('SELECT COUNT(*) FROM businesses WHERE deleted_at IS NULL'),
-            'paid_businesses' => $q("SELECT COUNT(*) FROM businesses WHERE deleted_at IS NULL AND plan <> 'free' AND plan_status = 'active' AND (plan_expiry IS NULL OR plan_expiry > UTC_TIMESTAMP(3))"),
+            'paid_businesses' => $q("SELECT COUNT(*) FROM businesses WHERE deleted_at IS NULL AND plan <> 'free' AND plan_status = 'active' AND (plan_expiry IS NULL OR DATE_ADD(plan_expiry, INTERVAL " . PlanCatalog::graceHoursSql() . " HOUR) > UTC_TIMESTAMP(3))"),
             'suspended_businesses' => $q("SELECT COUNT(*) FROM businesses WHERE deleted_at IS NULL AND plan_status = 'suspended'"),
             'active_sessions' => $q('SELECT COUNT(*) FROM auth_sessions WHERE revoked_at IS NULL AND refresh_expires_at > UTC_TIMESTAMP(3)'),
             'pending_account_deletions' => $q("SELECT COUNT(*) FROM users WHERE status = 'pending_deletion' AND anonymised_at IS NULL"),

@@ -95,16 +95,24 @@ final class BillingRepository
     }
 
     /** @return list<array{id:string,name:string,plan:string}> businesses past expiry (to be moved to free) */
+    /** Paid plans whose end date PLUS grace period has passed (the live site's rule): only these may be moved to Free. */
     public function expired(string $nowSql): array
     {
-        $st = $this->pdo->prepare("SELECT id,name,plan FROM businesses WHERE deleted_at IS NULL AND plan <> 'free' AND plan_expiry IS NOT NULL AND plan_expiry < ? ORDER BY plan_expiry LIMIT 1000");
+        $g = \LeenTrack\Services\PlanCatalog::graceHoursSql();
+        $st = $this->pdo->prepare("SELECT id,name,plan,plan_expiry FROM businesses WHERE deleted_at IS NULL AND plan <> 'free' AND plan_expiry IS NOT NULL AND DATE_ADD(plan_expiry, INTERVAL $g HOUR) < ? ORDER BY plan_expiry LIMIT 1000");
         $st->execute([$nowSql]);
         return $st->fetchAll();
     }
 
+    public function recordSwitchToFree(string $bid, string $plan, ?string $expiry): void
+    {
+        $this->pdo->prepare('INSERT INTO plan_expiry_events (business_id, previous_plan, previous_expiry) VALUES (?,?,?)')->execute([$bid, $plan, $expiry]);
+    }
+
     public function markExpired(string $bid, string $nowSql): bool
     {
-        $st = $this->pdo->prepare("UPDATE businesses SET plan = 'free', plan_status = 'expired' WHERE id = ? AND plan <> 'free' AND plan_expiry IS NOT NULL AND plan_expiry < ?");
+        $g = \LeenTrack\Services\PlanCatalog::graceHoursSql();
+        $st = $this->pdo->prepare("UPDATE businesses SET plan = 'free', plan_status = 'expired' WHERE id = ? AND plan <> 'free' AND plan_expiry IS NOT NULL AND DATE_ADD(plan_expiry, INTERVAL $g HOUR) < ?");
         $st->execute([$bid, $nowSql]);
         return $st->rowCount() === 1;
     }

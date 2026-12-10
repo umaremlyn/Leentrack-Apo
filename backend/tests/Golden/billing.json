@@ -1,8 +1,248 @@
 {
- "source": "app/billing/billing-client.tsx, supabase/functions/paystack-webhook",
+ "source": "app/billing/billing-client.tsx, supabase/functions/paystack-webhook/core.ts",
  "cases": [
   {
    "plan": "growth",
+   "currency": "NGN",
+   "cycle": "monthly",
+   "base": 1000,
+   "months": 1,
+   "discount": 0,
+   "days": 30,
+   "amount_minor": 100000
+  },
+  {
+   "plan": "growth",
+   "currency": "NGN",
+   "cycle": "quarterly",
+   "base": 1000,
+   "months": 3,
+   "discount": 0.1,
+   "days": 92,
+   "amount_minor": 270000
+  },
+  {
+   "plan": "growth",
+   "currency": "NGN",
+   "cycle": "yearly",
+   "base": 1000,
+   "months": 12,
+   "discount": 0.2,
+   "days": 366,
+   "amount_minor": 960000
+  },
+  {
+   "plan": "growth",
+   "currency": "GHS",
+   "cycle": "monthly",
+   "base": 15,
+   "months": 1,
+   "discount": 0,
+   "days": 30,
+   "amount_minor": 1500
+  },
+  {
+   "plan": "growth",
+   "currency": "GHS",
+   "cycle": "quarterly",
+   "base": 15,
+   "months": 3,
+   "discount": 0.1,
+   "days": 92,
+   "amount_minor": 4050
+  },
+  {
+   "plan": "growth",
+   "currency": "GHS",
+   "cycle": "yearly",
+   "base": 15,
+   "months": 12,
+   "discount": 0.2,
+   "days": 366,
+   "amount_minor": 14400
+  },
+  {
+   "plan": "growth",
+   "currency": "KES",
+   "cycle": "monthly",
+   "base": 130,
+   "months": 1,
+   "discount": 0,
+   "days": 30,
+   "amount_minor": 13000
+  },
+  {
+   "plan": "growth",
+   "currency": "KES",
+   "cycle": "quarterly",
+   "base": 130,
+   "months": 3,
+   "discount": 0.1,
+   "days": 92,
+   "amount_minor": 35100
+  },
+  {
+   "plan": "growth",
+   "currency": "KES",
+   "cycle": "yearly",
+   "base": 130,
+   "months": 12,
+   "discount": 0.2,
+   "days": 366,
+   "amount_minor": 124800
+  },
+  {
+   "plan": "growth",
+   "currency": "ZAR",
+   "cycle": "monthly",
+   "base": 18,
+   "months": 1,
+   "discount": 0,
+   "days": 30,
+   "amount_minor": 1800
+  },
+  {
+   "plan": "growth",
+   "currency": "ZAR",
+   "cycle": "quarterly",
+   "base": 18,
+   "months": 3,
+   "discount": 0.1,
+   "days": 92,
+   "amount_minor": 4860
+  },
+  {
+   "plan": "growth",
+   "currency": "ZAR",
+   "cycle": "yearly",
+   "base": 18,
+   "months": 12,
+   "discount": 0.2,
+   "days": 366,
+   "amount_minor": 17280
+  },
+  {
+   "plan": "growth",
+   "currency": "EGP",
+   "cycle": "monthly",
+   "base": 48,
+   "months": 1,
+   "discount": 0,
+   "days": 30,
+   "amount_minor": 4800
+  },
+  {
+   "plan": "growth",
+   "currency": "EGP",
+   "cycle": "quarterly",
+   "base": 48,
+   "months": 3,
+   "discount": 0.1,
+   "days": 92,
+   "amount_minor": 12960
+  },
+  {
+   "plan": "growth",
+   "currency": "EGP",
+   "cycle": "yearly",
+   "base": 48,
+   "months": 12,
+   "discount": 0.2,
+   "days": 366,
+   "amount_minor": 46080
+  },
+  {
+   "plan": "growth",
+   "currency": "USD",
+   "cycle": "monthly",
+   "base": 1,
+   "months": 1,
+   "discount": 0,
+   "days": 30,
+   "amount_minor": 100
+  },
+  {
+   "plan": "growth",
+   "currency": "USD",
+   "cycle": "quarterly",
+   "base": 1,
+   "months": 3,
+   "discount": 0.1,
+   "days": 92,
+   "amount_minor": 270
+  },
+  {
+   "plan": "growth",
+   "currency": "USD",
+   "cycle": "yearly",
+   "base": 1,
+   "months": 12,
+   "discount": 0.2,
+   "days": 366,
+   "amount_minor": 960
+  },
+  {
+   "plan": "growth",
+   "currency": "GBP",
+   "cycle": "monthly",
+   "base": 0.8,
+   "months": 1,
+   "discount": 0,
+   "days": 30,
+   "amount_minor": 80
+  },
+  {
+   "plan": "growth",
+   "currency": "GBP",
+   "cycle": "quarterly",
+   "base": 0.8,
+   "months": 3,
+   "discount": 0.1,
+   "days": 92,
+   "amount_minor": 216
+  },
+  {
+   "plan": "growth",
+   "currency": "GBP",
+   "cycle": "yearly",
+   "base": 0.8,
+   "months": 12,
+   "discount": 0.2,
+   "days": 366,
+   "amount_minor": 768
+  },
+  {
+   "plan": "growth",
+   "currency": "EUR",
+   "cycle": "monthly",
+   "base": 0.9,
+   "months": 1,
+   "discount": 0,
+   "days": 30,
+   "amount_minor": 90
+  },
+  {
+   "plan": "growth",
+   "currency": "EUR",
+   "cycle": "quarterly",
+   "base": 0.9,
+   "months": 3,
+   "discount": 0.1,
+   "days": 92,
+   "amount_minor": 243
+  },
+  {
+   "plan": "growth",
+   "currency": "EUR",
+   "cycle": "yearly",
+   "base": 0.9,
+   "months": 12,
+   "discount": 0.2,
+   "days": 366,
+   "amount_minor": 864
+  },
+  {
+   "plan": "plus",
    "currency": "NGN",
    "cycle": "monthly",
    "base": 3500,
@@ -12,7 +252,7 @@
    "amount_minor": 350000
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "NGN",
    "cycle": "quarterly",
    "base": 3500,
@@ -22,7 +262,7 @@
    "amount_minor": 945000
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "NGN",
    "cycle": "yearly",
    "base": 3500,
@@ -32,7 +272,7 @@
    "amount_minor": 3360000
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "GHS",
    "cycle": "monthly",
    "base": 38,
@@ -42,7 +282,7 @@
    "amount_minor": 3800
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "GHS",
    "cycle": "quarterly",
    "base": 38,
@@ -52,7 +292,7 @@
    "amount_minor": 10260
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "GHS",
    "cycle": "yearly",
    "base": 38,
@@ -62,7 +302,7 @@
    "amount_minor": 36480
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "KES",
    "cycle": "monthly",
    "base": 330,
@@ -72,7 +312,7 @@
    "amount_minor": 33000
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "KES",
    "cycle": "quarterly",
    "base": 330,
@@ -82,7 +322,7 @@
    "amount_minor": 89100
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "KES",
    "cycle": "yearly",
    "base": 330,
@@ -92,7 +332,7 @@
    "amount_minor": 316800
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "ZAR",
    "cycle": "monthly",
    "base": 46,
@@ -102,7 +342,7 @@
    "amount_minor": 4600
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "ZAR",
    "cycle": "quarterly",
    "base": 46,
@@ -112,7 +352,7 @@
    "amount_minor": 12420
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "ZAR",
    "cycle": "yearly",
    "base": 46,
@@ -122,7 +362,7 @@
    "amount_minor": 44160
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "EGP",
    "cycle": "monthly",
    "base": 120,
@@ -132,7 +372,7 @@
    "amount_minor": 12000
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "EGP",
    "cycle": "quarterly",
    "base": 120,
@@ -142,7 +382,7 @@
    "amount_minor": 32400
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "EGP",
    "cycle": "yearly",
    "base": 120,
@@ -152,7 +392,7 @@
    "amount_minor": 115200
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "USD",
    "cycle": "monthly",
    "base": 2.5,
@@ -162,7 +402,7 @@
    "amount_minor": 250
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "USD",
    "cycle": "quarterly",
    "base": 2.5,
@@ -172,7 +412,7 @@
    "amount_minor": 675
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "USD",
    "cycle": "yearly",
    "base": 2.5,
@@ -182,7 +422,7 @@
    "amount_minor": 2400
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "GBP",
    "cycle": "monthly",
    "base": 2,
@@ -192,7 +432,7 @@
    "amount_minor": 200
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "GBP",
    "cycle": "quarterly",
    "base": 2,
@@ -202,7 +442,7 @@
    "amount_minor": 540
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "GBP",
    "cycle": "yearly",
    "base": 2,
@@ -212,7 +452,7 @@
    "amount_minor": 1920
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "EUR",
    "cycle": "monthly",
    "base": 2.5,
@@ -222,7 +462,7 @@
    "amount_minor": 250
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "EUR",
    "cycle": "quarterly",
    "base": 2.5,
@@ -232,7 +472,7 @@
    "amount_minor": 675
   },
   {
-   "plan": "growth",
+   "plan": "plus",
    "currency": "EUR",
    "cycle": "yearly",
    "base": 2.5,

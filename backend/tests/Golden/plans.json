@@ -1,0 +1,66 @@
+{
+ "source": "lib/plan-limits.ts",
+ "limits": {
+  "products": {
+   "free": 50,
+   "growth": 300,
+   "plus": 1500,
+   "business": "inf"
+  },
+  "categories": {
+   "free": 5,
+   "growth": 30,
+   "plus": 100,
+   "business": "inf"
+  },
+  "outlets": {
+   "free": 1,
+   "growth": 1,
+   "plus": 3,
+   "business": "inf"
+  },
+  "customers": {
+   "free": 100,
+   "growth": 1000,
+   "plus": 5000,
+   "business": "inf"
+  },
+  "sales": {
+   "free": 200,
+   "growth": 5000,
+   "plus": 25000,
+   "business": "inf"
+  },
+  "staff": {
+   "free": 1,
+   "growth": 2,
+   "plus": 5,
+   "business": "inf"
+  }
+ },
+ "premium": {
+  "exportReports": [
+   "growth",
+   "plus",
+   "business"
+  ],
+  "advancedAnalytics": [
+   "business"
+  ],
+  "staffManagement": [
+   "growth",
+   "plus",
+   "business"
+  ],
+  "locations": [
+   "plus",
+   "business"
+  ]
+ },
+ "grace_hours": {
+  "free": 0,
+  "growth": 24,
+  "plus": 48,
+  "business": 48
+ }
+}

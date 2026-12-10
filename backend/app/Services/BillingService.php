@@ -27,7 +27,6 @@ use PDO;
 final class BillingService
 {
     private const SYMBOLS = ['NGN' => '₦', 'GHS' => 'GH₵', 'KES' => 'KSh', 'ZAR' => 'R', 'EGP' => 'EGP ', 'USD' => '$', 'GBP' => '£', 'EUR' => '€'];
-    private const RANK = ['free' => 0, 'growth' => 1, 'business' => 2];
 
     public function __construct(
         private readonly PDO $pdo,
@@ -58,7 +57,7 @@ final class BillingService
             $plans[] = ['plan' => $plan, 'monthly' => Money::ofMinor(PriceTable::monthly($plan, $cur))->toString(), 'cycles' => $cycles];
         }
         $limits = [];
-        foreach (['free', 'growth', 'business'] as $p) {
+        foreach (array_keys(PlanCatalog::RANK) as $p) {
             foreach (['products', 'categories', 'outlets', 'customers', 'sales', 'staff'] as $res) { $l = PlanCatalog::limit($p, $res); $limits[$p][$res] = $l >= PlanCatalog::INF ? null : $l; }
         }
         return ['currency' => $cur, 'symbol' => self::SYMBOLS[$cur], 'currencies' => PriceTable::currencies(), 'plans' => $plans, 'limits' => $limits, 'online_payments' => $this->gateway->isConfigured()];
@@ -72,7 +71,9 @@ final class BillingService
         $eff = PlanCatalog::effective($b);
         $left = ($eff !== 'free' && $b['plan_expiry'] !== null) ? max(0, (int) ceil((strtotime($b['plan_expiry'] . ' UTC') - Clock::now()->getTimestamp()) / 86400)) : null;
         $last = $this->repo->lastPayment($t->businessId);
+        $stops = $eff === 'free' ? null : PlanCatalog::stopsAt($eff, $b['plan_expiry']);
         return ['plan' => $b['plan'], 'plan_status' => $b['plan_status'], 'effective_plan' => $eff, 'plan_expiry' => $b['plan_expiry'] === null ? null : $this->iso($b['plan_expiry']), 'days_left' => $left,
+            'grace_hours' => PlanCatalog::graceHours($eff), 'in_grace' => PlanCatalog::inGrace($b), 'plan_stops_at' => $stops === null ? null : $stops->format('Y-m-d\TH:i:s.v\Z'),
             'online_payments' => $this->gateway->isConfigured(), 'last_payment' => $last === null ? null : $this->view($last)];
     }
 
@@ -102,7 +103,7 @@ final class BillingService
         if (!in_array($currency, PriceTable::currencies(), true)) { throw ApiException::validation(['currency' => ['Supported: ' . implode(', ', PriceTable::currencies()) . '.']]); }
         if (!$this->gateway->isConfigured()) { throw new ApiException('billing_not_configured', 'Online payments are not set up yet.', 503); }
         $eff = PlanCatalog::effective($b);
-        if (self::RANK[$plan] < self::RANK[$eff]) {
+        if (PlanCatalog::RANK[$plan] < PlanCatalog::RANK[$eff]) {
             throw new ApiException('downgrade_not_allowed', 'Your ' . ucfirst($eff) . ' plan is active until ' . substr((string) $b['plan_expiry'], 0, 10) . '. You can choose ' . ucfirst((string) $plan) . ' after it ends.', 409);
         }
         if ($this->repo->pendingCountSince($t->businessId, Clock::sql(Clock::now()->modify('-1 hour'))) >= 5) {
@@ -213,7 +214,7 @@ final class BillingService
             if ($remote['status'] === 'failed') { $this->repo->updatePayment($id, ['status' => 'failed', 'failure_reason' => 'declined']); }
             return [];                                                                                  // still pending at the provider: leave it
         }
-        if ((int) $remote['amount_minor'] !== (int) $p['amount_minor'] || strtoupper($remote['currency']) !== $p['currency']) {
+        if ((int) ($remote['requested_amount_minor'] ?? $remote['amount_minor']) !== (int) $p['amount_minor'] || strtoupper($remote['currency']) !== $p['currency']) {
             return $this->fail($p, 'amount_mismatch', $req);                                              // paid something else than we asked for: NO plan
         }
         if ($p['business_id'] === null) { return $this->fail($p, 'business_missing', $req); }
@@ -241,13 +242,13 @@ final class BillingService
     }
 
     // ================================================================================================ cron
-    /** Moves businesses whose paid period has ended to the free plan (access already stops at expiry; this makes the data agree). @return array{expired:int} */
+    /** Moves businesses whose paid period AND grace period have ended to the free plan (access already stops then; this makes the data agree, and remembers the old plan). @return array{expired:int} */
     public function expirePlans(): array
     {
         $now = Clock::sql();
         $n = 0;
         foreach ($this->repo->expired($now) as $b) {
-            if ($this->repo->markExpired($b['id'], $now)) { $n++; $this->audit->log('billing.plan_expired', null, null, $b['id'], 'business', $b['id'], ['plan' => $b['plan']], ['plan' => 'free', 'plan_status' => 'expired']); }
+            if ($this->repo->markExpired($b['id'], $now)) { $n++; $this->repo->recordSwitchToFree($b['id'], (string) $b['plan'], $b['plan_expiry'] ?? null); $this->audit->log('billing.plan_expired', null, null, $b['id'], 'business', $b['id'], ['plan' => $b['plan']], ['plan' => 'free', 'plan_status' => 'expired']); }
         }
         return ['expired' => $n, 'retained_payments_deleted' => $this->repo->deleteOldRetained(Clock::sql(Clock::now()->modify('-' . $this->retentionYears . ' years')))];
     }

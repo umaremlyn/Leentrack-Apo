@@ -16,11 +16,11 @@ const CYCLES = new Function("return " + cycleText.replace(/badge:\s*"[^"]*"|badg
 const calcTotal = (planId, cycle, currency) => { const base = MONTHLY_PRICE[planId]?.[currency] ?? 0; const { months, discount } = CYCLES[cycle]; return base * months * (1 - discount) }
 const toSmallestUnit = (amount) => Math.round(amount * 100)
 const days = { monthly: 30, quarterly: 92, yearly: 366 }   // from the paystack-webhook CYCLE_CONFIG (checked below)
-const hook = fs.readFileSync(path.join(track, "supabase/functions/paystack-webhook/index.ts"), "utf8")
+const hook = fs.readFileSync(path.join(track, "supabase/functions/paystack-webhook/core.ts"), "utf8")   // the cycle table moved here when the webhook was split (#19)
 for (const [k, d] of Object.entries(days)) { if (!new RegExp(`${k}:\\s*\\{\\s*days:\\s*${d},`).test(hook)) { console.error("cycle days differ for " + k); process.exit(4) } }
 
 const cases = []
 for (const plan of Object.keys(MONTHLY_PRICE)) for (const currency of Object.keys(MONTHLY_PRICE[plan])) for (const cycle of Object.keys(CYCLES)) {
   cases.push({ plan, currency, cycle, base: MONTHLY_PRICE[plan][currency], months: CYCLES[cycle].months, discount: CYCLES[cycle].discount, days: days[cycle], amount_minor: toSmallestUnit(calcTotal(plan, cycle, currency)) })
 }
-console.log(JSON.stringify({ source: "app/billing/billing-client.tsx, supabase/functions/paystack-webhook", cases }, null, 1))
+console.log(JSON.stringify({ source: "app/billing/billing-client.tsx, supabase/functions/paystack-webhook/core.ts", cases }, null, 1))

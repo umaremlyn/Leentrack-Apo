@@ -6,13 +6,14 @@ namespace LeenTrack\Tests\Unit;
 use LeenTrack\Billing\PriceTable;
 use PHPUnit\Framework\TestCase;
 
-/** The 48 amounts the ORIGINAL billing page charges (tools/golden/gen_billing.mjs reads them out of the source text). */
+/** The 72 amounts the LIVE billing page charges (tools/golden/gen_billing.mjs reads them out of the source text). */
 final class BillingGoldenTest extends TestCase
 {
     public function testEveryPlanCurrencyAndCycleCostsExactlyWhatTheSourceCharged(): void
     {
         $g = json_decode((string) file_get_contents(__DIR__ . '/../Golden/billing.json'), true);
-        $this->assertCount(48, $g['cases']);
+        $this->assertCount(72, $g['cases']);
+        $this->assertEqualsCanonicalizing(['growth', 'plus', 'business'], array_values(array_unique(array_column($g['cases'], 'plan'))));
         foreach ($g['cases'] as $c) {
             $label = "{$c['plan']} {$c['currency']} {$c['cycle']}";
             $this->assertSame((int) $c['amount_minor'], PriceTable::amountMinor($c['plan'], $c['cycle'], $c['currency']), $label);

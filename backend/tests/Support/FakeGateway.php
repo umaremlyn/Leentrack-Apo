@@ -18,6 +18,10 @@ final class FakeGateway implements PaymentGateway
     public bool $failInit = false;
     public bool $failVerify = false;
     public int $verifyCalls = 0;
+    /** what a card charge answers: success | failed | pending | unknown (throws, as a timeout would) */
+    public string $chargeResult = 'success';
+    /** @var list<array<string,mixed>> */
+    public array $charges = [];
 
     public function isConfigured(): bool { return $this->configured; }
 
@@ -41,6 +45,14 @@ final class FakeGateway implements PaymentGateway
         if ($this->failVerify) { throw new ApiException('payment_provider_unreachable', 'down', 502); }
         $tx = $this->initialised[$reference] ?? null;
         return $this->remote[$reference] ?? ['status' => 'pending', 'reference' => $reference, 'amount_minor' => (int) ($tx['amount_minor'] ?? 0), 'currency' => (string) ($tx['currency'] ?? 'NGN'), 'transaction_id' => null, 'paid_at' => null];
+    }
+
+    public function chargeAuthorization(array $tx): array
+    {
+        $this->charges[] = $tx;
+        if ($this->chargeResult === 'unknown') { throw new ApiException('payment_provider_unreachable', 'timeout', 502); }
+        if ($this->chargeResult === 'success') { $this->initialised[$tx['reference']] = $tx; $this->pay($tx['reference']); }
+        return ['status' => $this->chargeResult, 'reference' => $tx['reference'], 'message' => null];
     }
 
     public function signatureValid(string $rawBody, ?string $signature): bool

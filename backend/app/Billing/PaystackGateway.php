@@ -45,8 +45,36 @@ final class PaystackGateway implements PaymentGateway
             $this->log->error('paystack verify: unexpected response');
             throw new ApiException('payment_provider_error', 'The payment provider returned an unexpected answer. Please try again.', 502);
         }
+        // Paystack can add its own fee on top of the price (a N9,000 plan can be charged as N9,238.58), so `amount` may be MORE than the price we
+        // asked for. `requested_amount` is the price we asked for; the service compares that one (the live site's webhook does the same).
+        $auth = is_array($d['authorization'] ?? null) ? $d['authorization'] : null;
         return ['status' => $d['status'], 'reference' => $d['reference'], 'amount_minor' => $d['amount'], 'currency' => strtoupper($d['currency']),
-            'transaction_id' => isset($d['id']) ? (string) $d['id'] : null, 'paid_at' => is_string($d['paid_at'] ?? null) ? $d['paid_at'] : null];
+            'requested_amount_minor' => is_int($d['requested_amount'] ?? null) && $d['requested_amount'] > 0 ? $d['requested_amount'] : null,
+            'transaction_id' => isset($d['id']) ? (string) $d['id'] : null, 'paid_at' => is_string($d['paid_at'] ?? null) ? $d['paid_at'] : null,
+            'customer_code' => is_string($d['customer']['customer_code'] ?? null) ? $d['customer']['customer_code'] : null,
+            'customer_email' => is_string($d['customer']['email'] ?? null) ? strtolower($d['customer']['email']) : null,
+            'card' => $auth !== null && ($auth['channel'] ?? null) === 'card' && ($auth['reusable'] ?? false) === true && is_string($auth['authorization_code'] ?? null)
+                ? ['authorization_code' => $auth['authorization_code'], 'brand' => is_string($auth['card_type'] ?? null) ? trim($auth['card_type']) : null, 'last4' => is_string($auth['last4'] ?? null) ? $auth['last4'] : null] : null];
+    }
+
+    public function chargeAuthorization(array $tx): array
+    {
+        try {
+            $r = $this->call('POST', '/transaction/charge_authorization', [
+                'email' => $tx['email'], 'amount' => $tx['amount_minor'], 'currency' => $tx['currency'], 'reference' => $tx['reference'],
+                'authorization_code' => $tx['authorization_code'], 'metadata' => $tx['metadata'],
+            ]);
+        } catch (ApiException $e) {
+            // a clear refusal (HTTP 4xx) means nothing was charged; a timeout, a transport error or a 5xx means we do NOT know, and the caller must not retry
+            $http = (int) ($e->fields['http'][0] ?? 0);
+            if ($e->errorCode === 'payment_provider_error' && $http >= 400 && $http < 500) { return ['status' => 'failed', 'reference' => $tx['reference'], 'message' => 'The card was refused.']; }
+            throw $e;
+        }
+        $d = $r['data'] ?? null;
+        $status = is_array($d) && is_string($d['status'] ?? null) ? $d['status'] : null;
+        if ($status === null) { throw new ApiException('payment_provider_error', 'The payment provider returned an unexpected answer.', 502); }
+        return ['status' => $status === 'success' ? 'success' : (in_array($status, ['failed', 'abandoned', 'reversed'], true) ? 'failed' : 'pending'), 'reference' => $tx['reference'],
+            'message' => is_string($d['gateway_response'] ?? null) ? $d['gateway_response'] : null];
     }
 
     public function signatureValid(string $rawBody, ?string $signature): bool
@@ -81,7 +109,7 @@ final class PaystackGateway implements PaymentGateway
         $j = json_decode((string) $out, true);
         if ($status < 200 || $status >= 300 || !is_array($j) || ($j['status'] ?? false) !== true) {
             $this->log->error('paystack request rejected', ['path' => preg_replace('~/verify/.*~', '/verify/…', $path), 'http' => $status]);
-            throw new ApiException('payment_provider_error', 'The payment provider could not process this request.', 502);
+            throw new ApiException('payment_provider_error', 'The payment provider could not process this request.', 502, ['http' => [(string) $status]]);
         }
         return $j;
     }
