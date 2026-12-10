@@ -148,6 +148,7 @@ final class Container
             (string) ($this->app->config['paystack']['callback_url'] ?? ''), (int) ($this->app->config['payment_retention_years'] ?? 7)));
     }
     public function admin(): AdminService { return $this->once('admin', fn () => new AdminService($this->app->pdo(), $this->users(), $this->sessions(), $this->account(), $this->hasher(), $this->audit(), $this->limiter(), (bool) $this->app->config['rate_limit_enabled'])); }
+    public function planReminders(): PlanReminderService { return $this->once('planReminders', fn () => new PlanReminderService($this->app->pdo(), $this->mailer(), (string) $this->app->config['web_url'])); }
     public function jobs(): JobService { return $this->once('jobs', fn () => new JobService($this->app->pdo(), (string) ($this->app->config['lock_dir'] ?? sys_get_temp_dir() . '/lt-locks'))); }
     public function stockAlerts(): StockAlertService { return $this->once('alerts', fn () => new StockAlertService($this->app->pdo(), $this->mailer(), $this->audit(), $this->limiter(), (string) $this->app->config['web_url'], (bool) $this->app->config['rate_limit_enabled'])); }
     public function reconciliation(): ReconciliationService { return $this->once('recon', fn () => new ReconciliationService($this->app->pdo())); }

@@ -19,7 +19,8 @@ final class JobService
     /** job => [what it does, suggested schedule, seconds after which a missing run is suspicious] */
     public const JOBS = [
         'housekeeping' => ['Removes expired tokens, sessions, rate-limit counters and old job history', 'every 30 minutes', 7200],
-        'expire-plans' => ['Moves businesses whose paid period ended to the free plan; deletes payment records past retention', 'daily, 01:00', 129600],
+        'expire-plans' => ['Moves businesses whose paid period and grace ended to the free plan (and records it); deletes payment records past retention', 'every 10 minutes', 7200],
+        'plan-reminders' => ['E-mails owners 7, 3 and 1 days before their plan ends, when it ends, and when it has moved to Free (07:00-20:00 Lagos only)', 'every 30 minutes', 10800],
         'purge-accounts' => ['Permanently deletes accounts whose 14-day deletion grace has ended', 'daily, 02:15', 129600],
         'low-stock-alert' => ['E-mails owners who switched on low-stock alerts', 'hourly', 10800],
         'reconcile' => ['Read-only audit of stock, customer, credit, purchase, transfer and billing totals; reports drift', 'daily, 03:30', 129600],
