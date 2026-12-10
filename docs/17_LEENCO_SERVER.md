@@ -10,7 +10,7 @@ Set up 2026-11-27. **Staging only** — no customer data, no production DNS or V
 | Isolation | own Linux user `app_leentrack`, own PHP-FPM pool/socket (open_basedir = site folder), own MySQL DB+user. leenflow untouched. |
 | Layout | `releases/<utc>-<sha>/backend` (+ `leentrack.env` symlink), `current` -> live release, `shared/` = `leentrack.env` (600), `storage/`, `logs/`, `.db-credentials` |
 | Config | `shared/leentrack.env`: APP_ENV=staging, MAIL_DRIVER=file (no SMTP yet), no Paystack key, CORS = https://leentrack.leenc0.com |
-| Cron | `/etc/cron.d/leentrack`: housekeeping (:07/:37), low-stock-alert (hourly), expire-plans 01:00, purge-accounts 02:15, reconcile 03:30; log `shared/logs/cron.log` |
+| Cron | `/etc/cron.d/leentrack`: housekeeping (:07/:37), low-stock-alert (hourly), expire-plans (every 10 min), plan-reminders and auto-renew (every 30 min), purge-accounts 02:15, reconcile 03:30; log `shared/logs/cron.log` |
 | TLS | Let's Encrypt via certbot (auto-renew) |
 
 ## Deploy a new version

@@ -4,22 +4,24 @@ Each rule cites its origin. "Rounding" `r2(n)=Math.round((n+EPS)*100)/100` (half
 
 ## 1. Plans, limits, gating (`lib/plan-limits.ts`, `lib/plan-access.ts`, `billing-client.tsx`, `paystack-webhook`)
 
-* Canonical plans: `free`, `growth`, `business`. Normalisation: `starter→growth`; `pro|gold→business`; `expired|cancelled|suspended|unknown|null→free`.
+* Canonical plans: `free`, `growth`, `plus`, `business` (Plus added to match the live site, 2026-12). Limits, premium features, prices and grace hours below are generated from the live source into `backend/tests/Golden/plans.json` and `billing.json` and compared by tests. Normalisation: `starter→growth`; `pro|gold→business`; `expired|cancelled|suspended|unknown|null→free`.
 * Limits (Infinity = unlimited):
 
-| Resource | free | growth | business |
-|---|---|---|---|
-| products | 50 | 500 | ∞ |
-| categories | 5 | 50 | ∞ |
-| outlets | 1 | 3 | ∞ |
-| customers | 100 | 2000 | ∞ |
-| sales | 200 | 5000 | ∞ |
-| staff | 1 | ∞ | ∞ |
+| Resource | free | growth | plus | business |
+|---|---|---|---|---|
+| products | 50 | 300 | 1,500 | ∞ |
+| categories | 5 | 30 | 100 | ∞ |
+| outlets | 1 | 1 | 3 | ∞ |
+| customers | 100 | 1,000 | 5,000 | ∞ |
+| sales | 200 | 5,000 | 25,000 | ∞ |
+| staff | 1 | 2 | 5 | ∞ |
 
-* Premium features: `exportReports` growth+business; `advancedAnalytics` business; `staffManagement` growth+business; `locations` growth+business.
-* Prices (monthly base, display units): growth — NGN 3500, GHS 38, KES 330, ZAR 46, EGP 120, USD 2.50, GBP 2.00, EUR 2.50; business — NGN 9000, GHS 98, KES 850, ZAR 118, EGP 310, USD 6.50, GBP 5.00, EUR 6.00.
+* Premium features: `exportReports` growth+plus+business; `advancedAnalytics` business; `staffManagement` growth+plus+business; `locations` (more than one outlet) plus+business.
+* Prices (monthly base, display units): growth — NGN 1000, GHS 15, KES 130, ZAR 18, EGP 48, USD 1.00, GBP 0.80, EUR 0.90; plus — NGN 3500, GHS 38, KES 330, ZAR 46, EGP 120, USD 2.50, GBP 2.00, EUR 2.50; business — NGN 9000, GHS 98, KES 850, ZAR 118, EGP 310, USD 6.50, GBP 5.00, EUR 6.00.
+* Grace: after a paid plan's end date everything keeps working for 24 h (growth) or 48 h (plus, business); only then does the plan become Free. A renewal inside grace is accepted. Paystack may add its own fee on top: the price is compared with `requested_amount`, not the charged amount.
+* Reminders: one e-mail per stage per end date (7, 3, 1 days before; ended; now on Free), sent 07:00-20:00 Lagos, 3 tries (30/60 min apart). Opt-in automatic renewal: only the owner's reusable card is kept (encrypted), at most 2 charge tries per end date at least 20 h apart, an unknown outcome is never retried (flagged for review).
 * Cycles: monthly ×1 no discount, +30 days; quarterly ×3 −10%, +92 days; yearly ×12 −20%, +366 days. Total = `base × months × (1−discount)`; Paystack amount = `round(total×100)`.
-* Plan expiry: daily job sets `plan='free', plan_status='expired'` where `plan<>'free' AND plan_expiry < now`.
+* Plan expiry: the job (every 10 minutes) sets `plan='free', plan_status='expired'` where `plan<>'free' AND plan_expiry + grace < now`, and records the switch in `plan_expiry_events`.
 * **Fidelity vs. fix:** limits are *not enforced server-side today* (S-07). PHP enforces them. Existing businesses already over a limit (possible because enforcement was client-only) are **grandfathered read/write on existing rows but blocked from creating more** — policy to be confirmed by owner (G-11).
 * Webhook plan derivation by amount (legacy amounts 480000/1280000/3040000/500/1200/2800 map to growth/business monthly) is **a defect, not a rule**; PHP uses server-created payment records (S-04). Legacy amounts are kept only in the importer to classify historical `billing_history` rows.
 

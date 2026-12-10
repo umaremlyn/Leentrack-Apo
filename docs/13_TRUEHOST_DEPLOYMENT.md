@@ -39,7 +39,9 @@ Create a subdomain **api.yourdomain.com** in cPanel → *Domains* and set its **
 ```
 */30 * * * *  /opt/cpanel/ea-php84/root/usr/bin/php /home/CPUSER/leentrack/backend/bin/cron.php housekeeping   # purge rate limits / expired tokens  (arrives in Phase 3)
 15 2 * * *    /opt/cpanel/ea-php84/root/usr/bin/php /home/CPUSER/leentrack/backend/bin/cron.php purge-accounts   # permanently deletes accounts whose 14-day grace has ended (Phase 3i) — without it, deleted accounts stay pending
-0 1 * * *     /opt/cpanel/ea-php84/root/usr/bin/php .../bin/cron.php expire-plans                             # Phase 3j
+*/10 * * * *  /opt/cpanel/ea-php84/root/usr/bin/php .../bin/cron.php expire-plans                             # moves plans to Free once end date + grace has passed
+*/30 * * * *  /opt/cpanel/ea-php84/root/usr/bin/php .../bin/cron.php plan-reminders                           # plan-ending e-mails (07:00-20:00 Lagos only)
+*/30 * * * *  /opt/cpanel/ea-php84/root/usr/bin/php .../bin/cron.php auto-renew                              # charges saved cards of owners who opted in (needs APP_KEY)
 ```
 Cron jobs run the CLI, never an HTTP URL.
 
@@ -81,7 +83,9 @@ Create the first operator after registering normally through the app: `php bin/m
 |---|---|---|
 | every 30 minutes | `cron.php housekeeping` | expired tokens/sessions/rate limits, old job history |
 | hourly | `cron.php low-stock-alert` | low-stock e-mails (honours each owner's daily/hourly choice) |
-| daily 01:00 | `cron.php expire-plans` | move ended paid plans to free; drop old retained payment records |
+| every 10 minutes | `cron.php expire-plans` | move paid plans to free after end date + grace (Growth 24 h, Plus/Business 48 h); drop old retained payment records |
+| every 30 minutes | `cron.php plan-reminders` | e-mail owners 7, 3, 1 days before the end, at the end, and when moved to Free |
+| every 30 minutes | `cron.php auto-renew` | charge the saved card of owners who opted in (max 2 tries per end date) |
 | daily 02:15 | `cron.php purge-accounts` | finish account deletions after the 14-day grace |
 | daily 03:30 | `cron.php reconcile` | read-only audit; exit code 4 + e-mail to admins when something does not add up |
 
