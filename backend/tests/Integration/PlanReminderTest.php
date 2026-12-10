@@ -25,13 +25,14 @@ final class PlanReminderTest extends ApiTestCase
     {
         $o = $this->signup($email, 'Shop ' . $email);
         $this->setPlan($o['business_id'], $plan, $expiry);
+        FileMailer::$outbox = [];   // the sign-up mail is not what is being tested
         return $o;
     }
 
     public function testEachStageIsChosenFromTheEndDate(): void
     {
         $end = '2027-03-10 12:00:00';
-        $cases = ['2027-02-01 10:00:00' => null, '2027-03-03 12:00:00' => 'd7', '2027-03-06 12:00:00' => 'd3', '2027-03-09 12:00:00' => 'd1',
+        $cases = ['2027-02-01 10:00:00' => null, '2027-03-03 12:00:00' => 'd7', '2027-03-08 12:00:00' => 'd3', '2027-03-09 12:00:00' => 'd1',
             '2027-03-10 12:00:00' => 'ended', '2027-03-11 11:59:00' => 'ended', '2027-03-11 12:00:00' => 'free'];   // growth grace = 24 h
         foreach ($cases as $now => $stage) {
             $this->assertSame($stage, PlanReminderService::stageFor('growth', $end, $this->at($now)), $now);
@@ -63,7 +64,7 @@ final class PlanReminderTest extends ApiTestCase
         $this->assertNotNull($m);
         $this->assertStringContainsString('7 days', $m['subject']);
         $this->assertStringContainsString('https://app.example.test/billing', $m['body'] ?? $m['text'] ?? '');
-        $this->assertSame(1, $this->svc()->runDue($this->at('2027-03-07 09:00:00'))['sent'], 'the next stage is a new mail');
+        $this->assertSame(1, $this->svc()->runDue($this->at('2027-03-08 09:00:00'))['sent'], 'the next stage is a new mail');
         // paying again moves the end date, which starts a new set
         $this->setPlan($o['business_id'], 'growth', '2027-04-10 12:00:00');
         $this->assertSame(0, $this->svc()->runDue($this->at('2027-03-08 09:00:00'))['sent'], 'a month away: nothing due');

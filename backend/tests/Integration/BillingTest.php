@@ -71,10 +71,11 @@ final class BillingTest extends ApiTestCase
         [$s, $j] = $this->call('GET', '/billing/plans?currency=usd', null, $o['token'], $o['business_id']);
         $this->assertSame(200, $s);
         $g = $j['data']['plans'][0];
-        $this->assertSame(['USD', '$', 'growth', '2.50'], [$j['data']['currency'], $j['data']['symbol'], $g['plan'], $g['monthly']]);
-        $this->assertSame([['monthly', '2.50', 250, '0.00'], ['quarterly', '6.75', 675, '0.75'], ['yearly', '24.00', 2400, '6.00']], array_map(fn ($c) => [$c['cycle'], $c['total'], $c['amount_minor'], $c['saving']], $g['cycles']));
+        $this->assertSame(['USD', '$', 'growth', '1.00'], [$j['data']['currency'], $j['data']['symbol'], $g['plan'], $g['monthly']]);
+        $this->assertSame([['monthly', '1.00', 100, '0.00'], ['quarterly', '2.70', 270, '0.30'], ['yearly', '9.60', 960, '2.40']], array_map(fn ($c) => [$c['cycle'], $c['total'], $c['amount_minor'], $c['saving']], $g['cycles']));
         $this->assertTrue($j['data']['online_payments']);
-        $this->assertSame(500, $j['data']['limits']['growth']['products']);
+        $this->assertSame(300, $j['data']['limits']['growth']['products']);
+        $this->assertSame(['growth', 'plus', 'business'], array_column($j['data']['plans'], 'plan'));
         $this->assertNull($j['data']['limits']['business']['products'], 'unlimited is null');
         $this->assertSame(422, $this->call('GET', '/billing/plans?currency=XXX', null, $o['token'], $o['business_id'])[0]);
         $this->assertSame(422, $this->call('GET', '/billing/plans?bogus=1', null, $o['token'], $o['business_id'])[0]);
@@ -164,16 +165,16 @@ final class BillingTest extends ApiTestCase
         [, $sum] = $this->call('GET', '/billing', null, $o['token'], $o['business_id']);
         $this->assertSame([92, 'growth'], [$sum['data']['days_left'], $sum['data']['last_payment']['plan']]);
         [, $h] = $this->call('GET', '/billing/history', null, $o['token'], $o['business_id']);
-        $this->assertSame([1, 'success', 'NGN', 945000, '9450.00'], [$h['meta']['total'], $h['data'][0]['status'], $h['data'][0]['currency'], $h['data'][0]['amount_minor'], $h['data'][0]['amount']], '3500 × 3 × 0.9 = 9450.00 NGN');
+        $this->assertSame([1, 'success', 'NGN', 270000, '2700.00'], [$h['meta']['total'], $h['data'][0]['status'], $h['data'][0]['currency'], $h['data'][0]['amount_minor'], $h['data'][0]['amount']], '1000 × 3 × 0.9 = 2700.00 NGN');
         $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action='billing.plan_activated'")->fetchColumn());
-        // the unlocked limit really applies: a 2nd outlet needs growth
-        $this->assertSame(201, $this->call('POST', '/locations', ['name' => 'Branch'], $o['token'], $o['business_id'])[0]);
+        // the unlocked limit really applies: Growth holds one outlet; more outlets start at Plus
+        $this->assertSame(402, $this->call('POST', '/locations', ['name' => 'Branch'], $o['token'], $o['business_id'])[0]);
     }
 
     public function testWrongAmountOrCurrencyNeverActivatesAPlan(): void
     {
         $o = $this->owner();
-        foreach ([['amount_minor' => 100], ['amount_minor' => 350000 * 2], ['currency' => 'USD'], ['reference' => 'LT-SOMETHINGELSE']] as $i => $override) {
+        foreach ([['amount_minor' => 100], ['amount_minor' => 200000], ['currency' => 'USD'], ['reference' => 'LT-SOMETHINGELSE']] as $i => $override) {
             $ref = $this->started($o, 'growth', 'monthly', 'NGN');
             $this->gw->pay($ref, $override);
             [$s, $j] = $this->verify($o, $ref);
@@ -336,17 +337,23 @@ final class BillingTest extends ApiTestCase
         $ref = $this->started($o, 'growth', 'monthly'); $this->gw->pay($ref); $this->verify($o, $ref);
         $this->assertSame(0, $this->container->billing()->expirePlans()['expired']);
         $this->assertSame('growth', $this->biz($o)['plan'], 'not expired yet -> untouched');
-        $this->assertSame(201, $this->call('POST', '/locations', ['name' => 'Second'], $o['token'], $o['business_id'])[0], 'growth allows a second outlet');
+        $this->assertSame(402, $this->call('POST', '/locations', ['name' => 'Second'], $o['token'], $o['business_id'])[0], 'growth plan holds one outlet only (plus starts multi-outlet)');
+        // just past the end date the plan still works: the live site gives Growth 24 hours of grace
         Clock::freeze(new \DateTimeImmutable('2026-03-31 10:00:01', new \DateTimeZone('UTC')));
         $o = $this->login('owner@example.com');
-        $this->assertSame('growth', $this->biz($o)['plan'], 'the nightly job has not run yet …');
-        $this->assertSame(402, $this->call('POST', '/locations', ['name' => 'Third'], $o['token'], $o['business_id'])[0], '… but the effective plan is already free: access cannot outlive payment');
-        $this->assertSame('free', $this->call('GET', '/billing', null, $o['token'], $o['business_id'])[1]['data']['effective_plan']);
+        [, $sum] = $this->call('GET', '/billing', null, $o['token'], $o['business_id']);
+        $this->assertSame(['growth', true, 24], [$sum['data']['effective_plan'], $sum['data']['in_grace'], $sum['data']['grace_hours']], 'in the grace period');
+        $this->assertSame(0, $this->container->billing()->expirePlans()['expired'], 'the job leaves a plan that is still in grace');
+        Clock::freeze(new \DateTimeImmutable('2026-04-01 10:00:01', new \DateTimeZone('UTC')));
+        $o = $this->login('owner@example.com');
+        $this->assertSame('growth', $this->biz($o)['plan'], 'the job has not run yet …');
+        $this->assertSame('free', $this->call('GET', '/billing', null, $o['token'], $o['business_id'])[1]['data']['effective_plan'], '… but the effective plan is already free: access cannot outlive payment and grace');
         $r = $this->container->billing()->expirePlans();
         $this->assertSame(1, $r['expired']);
         $this->assertSame(['free', 'expired'], [$this->biz($o)['plan'], $this->biz($o)['plan_status']]);
         $this->assertSame(0, $this->container->billing()->expirePlans()['expired'], 'idempotent');
         $this->assertSame(1, (int) $this->pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action='billing.plan_expired'")->fetchColumn());
+        $this->assertSame(['growth'], $this->pdo->query("SELECT previous_plan FROM plan_expiry_events WHERE business_id='{$o['business_id']}'")->fetchAll(\PDO::FETCH_COLUMN), 'the switch to Free is recorded');
         // and the owner can buy again
         $ref2 = $this->started($o, 'growth', 'monthly'); $this->gw->pay($ref2); $this->verify($o, $ref2);
         $this->assertSame(['growth', 'active'], [$this->biz($o)['plan'], $this->biz($o)['plan_status']]);
@@ -360,7 +367,7 @@ final class BillingTest extends ApiTestCase
         $this->pdo->exec("UPDATE users SET deletion_scheduled_at = '2000-01-01' WHERE id='{$o['user_id']}'");
         $this->assertSame(1, $this->container->account()->purgeDue()['accounts']);
         $row = $this->pdo->query("SELECT business_id, user_id, amount_minor, currency, plan, status, reference FROM payments")->fetch();
-        $this->assertSame([null, null, 350000, 'NGN', 'growth', 'success', $ref], [$row['business_id'], $row['user_id'], (int) $row['amount_minor'], $row['currency'], $row['plan'], $row['status'], $row['reference']], 'the accounting record stays, the people are gone');
+        $this->assertSame([null, null, 100000, 'NGN', 'growth', 'success', $ref], [$row['business_id'], $row['user_id'], (int) $row['amount_minor'], $row['currency'], $row['plan'], $row['status'], $row['reference']], 'the accounting record stays, the people are gone');
         $r = $this->container->billing()->expirePlans();
         $this->assertSame(0, $r['retained_payments_deleted'], 'inside the retention period');
         $this->pdo->exec("UPDATE payments SET created_at = '2018-01-01 00:00:00'");

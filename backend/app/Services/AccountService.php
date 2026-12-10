@@ -37,7 +37,7 @@ final class AccountService
         'purchase_receipt_items', 'purchase_receipts', 'purchase_order_items', 'supplier_payments', 'purchase_orders', 'suppliers',
         'transfer_items', 'transfers', 'stock_movements', 'stock_levels',
         'expenses', 'expense_categories', 'work_order_events', 'work_order_payments', 'work_orders', 'measurement_sets', 'sync_operations', 'product_details', 'products', 'categories',
-        'customers', 'customer_groups', 'loyalty_settings', 'stock_alert_settings', 'business_branding', 'document_sequences',
+        'auto_renewals', 'plan_reminder_log', 'plan_expiry_events', 'customers', 'customer_groups', 'loyalty_settings', 'stock_alert_settings', 'business_branding', 'document_sequences',
         'member_outlets', 'business_members', 'audit_logs', 'locations',
     ];
     /** Business-scoped tables that are deliberately KEPT when a business is deleted. `payments` stays (pseudonymised: business_id → NULL by the foreign key, user_id blanked here) for tax/accounting; the housekeeping job deletes it after PAYMENT_RETENTION_YEARS. */

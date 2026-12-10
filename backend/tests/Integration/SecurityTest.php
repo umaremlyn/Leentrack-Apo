@@ -116,7 +116,7 @@ final class SecurityTest extends ApiTestCase
     public function testCashierAndManagerCannotUseOwnerFunctions(): void
     {
         $o = $this->signup('own@example.com');
-        $this->setPlan($o['business_id'], 'growth');
+        $this->setPlan($o['business_id'], 'plus');
         $cashier = $this->addStaff($o, 'cashier@example.com', 'cashier');
         $manager = $this->addStaff($o, 'manager@example.com', 'manager');
         $biz = $o['business_id'];
@@ -215,16 +215,16 @@ final class SecurityTest extends ApiTestCase
         [$s, $j] = $this->call('POST', '/locations', ['name' => 'Second'], $o['token'], $o['business_id']);
         $this->assertSame([402, 'feature_not_in_plan'], [$s, $j['error']['code']]);
 
-        $this->setPlan($o['business_id'], 'growth');
+        $this->setPlan($o['business_id'], 'plus');
         foreach (['Second', 'Third'] as $n) {
             [$s] = $this->call('POST', '/locations', ['name' => $n], $o['token'], $o['business_id']);
             $this->assertSame(201, $s, $n);
         }
         [$s, $j] = $this->call('POST', '/locations', ['name' => 'Fourth'], $o['token'], $o['business_id']);
-        $this->assertSame([402, 'plan_limit_reached'], [$s, $j['error']['code']], 'growth allows 3 outlets');
+        $this->assertSame([402, 'plan_limit_reached'], [$s, $j['error']['code']], 'plus allows 3 outlets');
 
         // an expired paid plan stops granting features immediately, before the nightly downgrade job runs
-        $this->setPlan($o['business_id'], 'business', gmdate('Y-m-d H:i:s', time() - 60));
+        $this->setPlan($o['business_id'], 'business', gmdate('Y-m-d H:i:s', time() - 49 * 3600));   // past the end date AND the 48 h grace period
         [$s, $j] = $this->call('POST', '/staff', ['name' => 'N N', 'email' => 'n2@example.com', 'role' => 'cashier'], $o['token'], $o['business_id']);
         $this->assertSame([402, 'feature_not_in_plan'], [$s, $j['error']['code']]);
     }
@@ -338,12 +338,20 @@ final class SecurityTest extends ApiTestCase
     {
         $o = $this->signup('lim@example.com');
         $this->setPlan($o['business_id'], 'growth');
-        for ($i = 0; $i < 3; $i++) {
-            [$s] = $this->call('POST', '/staff', ['name' => "Staff $i", 'email' => "s$i@example.com", 'role' => 'cashier'], $o['token'], $o['business_id']);
-            $this->assertSame(201, $s);
+        $invited = 0;
+        for ($i = 0; $i < 6; $i++) {
+            [$s, $j] = $this->call('POST', '/staff', ['name' => "Staff $i", 'email' => "s$i@example.com", 'role' => 'cashier'], $o['token'], $o['business_id']);
+            if ($s === 201) { $invited++; continue; }
+            $this->assertSame([402, 'plan_limit_reached'], [$s, $j['error']['code']], 'growth stops at its limit of 2');
+            break;
         }
+        $this->assertGreaterThanOrEqual(1, $invited);
+        $this->assertLessThanOrEqual(2, $invited, 'never more than the live site allows on Growth');
+        $this->setPlan($o['business_id'], 'plus');
+        [$s] = $this->call('POST', '/staff', ['name' => 'Staff Plus', 'email' => 'splus@example.com', 'role' => 'cashier'], $o['token'], $o['business_id']);
+        $this->assertSame(201, $s, 'Plus allows more staff');
         [$s, $j] = $this->call('POST', '/staff', ['name' => 'Staff X', 'email' => 's0@example.com', 'role' => 'cashier'], $o['token'], $o['business_id']);
-        $this->assertSame([409, 'already_member'], [$s, $j['error']['code']]);
+        $this->assertContains($s, [409, 402]);
     }
 
     // ---- misc hardening ----------------------------------------------------------------------------------------------

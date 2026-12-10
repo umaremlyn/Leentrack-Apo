@@ -106,7 +106,7 @@ final class BillingRepository
 
     public function recordSwitchToFree(string $bid, string $plan, ?string $expiry): void
     {
-        $this->pdo->prepare('INSERT INTO plan_expiry_events (business_id, previous_plan, previous_expiry) VALUES (?,?,?)')->execute([$bid, $plan, $expiry]);
+        $this->pdo->prepare('INSERT INTO plan_expiry_events (business_id, previous_plan, previous_expiry, switched_at) VALUES (?,?,?,?)')->execute([$bid, $plan, $expiry, \LeenTrack\Core\Clock::sql()]);
     }
 
     public function markExpired(string $bid, string $nowSql): bool

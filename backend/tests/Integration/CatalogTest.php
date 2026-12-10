@@ -520,7 +520,7 @@ final class CatalogTest extends ApiTestCase
         $o = $this->owner('free-exp@example.com', 'free');
         [$s, $j] = $this->call('GET', '/products/export', null, $o['token'], $o['business_id']);
         $this->assertSame([402, 'feature_not_in_plan'], [$s, $j['error']['code']]);
-        $this->setPlan($o['business_id'], 'growth');
+        $this->setPlan($o['business_id'], 'plus');
         $this->product($o, ['name' => '=HYPERLINK("http://evil","click")', 'sku' => '@SUM(1)', 'description' => "+cmd|' /C calc'!A0", 'selling_price' => '10', 'stock_quantity' => 3]);
         $this->product($o, ['name' => 'Rice, "premium"', 'selling_price' => '5.50', 'stock_quantity' => 0, 'barcode' => '-123']);
         $this->product($o, ['name' => 'Cut', 'item_type' => 'service', 'selling_price' => '7']);

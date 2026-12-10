@@ -16,7 +16,7 @@ final class SalesTest extends ApiTestCase
     private function shop(string $email = 'owner@example.com', string $tax = '0'): array
     {
         $o = $this->signup($email);
-        $this->setPlan($o['business_id'], 'growth');
+        $this->setPlan($o['business_id'], 'plus');
         if ($tax !== '0') { $this->call('PATCH', '/businesses/' . $o['business_id'], ['tax_rate' => $tax], $o['token']); }
         return $o;
     }

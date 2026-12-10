@@ -11,7 +11,7 @@ final class ReportTest extends ApiTestCase
     private function shop(string $email = 'owner@example.com'): array
     {
         $o = $this->signup($email);
-        $this->setPlan($o['business_id'], 'growth');
+        $this->setPlan($o['business_id'], 'plus');
         return $o;
     }
 

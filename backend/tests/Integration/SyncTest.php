@@ -15,7 +15,7 @@ final class SyncTest extends ApiTestCase
     private function shop(string $email = 'owner@example.com'): array
     {
         $o = $this->signup($email);
-        $this->setPlan($o['business_id'], 'growth', '2999-01-01 00:00:00');
+        $this->setPlan($o['business_id'], 'plus', '2999-01-01 00:00:00');
         return $o;
     }
 
