@@ -18,7 +18,7 @@ const tok = login.access_token, bid = login.memberships[0].business_id
 const A = (m, p, b) => call(m, p, b, tok, bid)
 // a paid plan, so several locations are allowed (test database only)
 const parts = process.env.LT_E2E_MYSQL.split(" ").filter(Boolean)
-execFileSync(parts[0], [...parts.slice(1), "-e", `UPDATE businesses SET plan='growth', plan_status='active', plan_expiry='2035-01-01' WHERE id='${bid}'`], { stdio: "ignore" })
+execFileSync(parts[0], [...parts.slice(1), "-e", `UPDATE businesses SET plan='plus', plan_status='active', plan_expiry='2035-01-01' WHERE id='${bid}'`], { stdio: "ignore" })
 
 const soap = (await A("POST", "/products", { name: "Soap", selling_price: "100.00", cost_price: "60.00", stock_quantity: 20 })).data
 const locs = async () => (await A("GET", "/locations?per_page=100")).data
