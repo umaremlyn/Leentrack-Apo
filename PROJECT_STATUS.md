@@ -421,3 +421,10 @@ Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or star
 * The web changes are committed in the local `Track` checkout only (not pushed; Track is the private production repository).
 * Not done: web purchases/suppliers, staff, settings, billing (plans, grace, auto-renew screens), admin pages; Vercel preview safety before any push of Track.
 * Finding for Phase 8: the data-migration tooling (`backend/migration/`, doc 06 §6) has NOT been built yet; only the strategy exists. It is the next task, to be built against fixtures shaped from the live schema (Supabase migrations through 026).
+
+## Session 38 — deployed to the Leenco staging server (2026-12-14)
+- Backup first: `shared/pre-0020-202612141210.sql.gz` (48 tables, complete dump).
+- Release `releases/20261214121056-507e269` live; migration 0020 applied (20 of 20); `doctor.php`: no problems; health 200.
+- `APP_KEY` replaced with a generated 32-byte key (old one was 7 characters; it was only used by the new card vault). Previous env saved as `shared/leentrack.env.bak-pre0020`.
+- Cron: `expire-plans` now every 10 min; `plan-reminders` and `auto-renew` added (twice an hour). First manual runs: all `ok`, 0 work (no paid businesses on staging).
+- Not verified live: real Paystack charges/reminder e-mails (staging has no Paystack key; MAIL_DRIVER=file).
