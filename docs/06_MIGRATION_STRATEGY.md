@@ -90,7 +90,10 @@ Automated report (`backend/migration/reconcile.php`) producing a signed JSON + H
 8. **Sampling:** N random sales rendered through the document builder and compared field-by-field with source.
 9. Logs never contain passwords, hashes, tokens, full emails beyond masked form (`a***@d***.com`), or customer PII beyond ids.
 
-## 6. Tooling layout (Phase 8 deliverable)
+## 6. Tooling layout (Phase 8 — first slice built in Session 39, see `docs/runbooks/cutover.md`)
+
+**Built:** `backend/app/Migration/` (Manifest, Reader, Mapper, Importer, Reconciler, Reject, Context), CLI `php bin/data-migrate.php plan|dry-run|import|reconcile|rollback|waive`, tables `migration_runs/migration_imported/migration_rejects` (migration 0021), 12 fixture-based integration tests. Covers users+profiles, businesses (+owner membership), staff, locations, categories, customer groups, customers, suppliers, expense categories, products (+opening stock), sales, sale items, repayments, expenses. **Not built yet:** purchases, transfers, billing history, loyalty, branding, sale edits, audit logs, delta import with deletion detection, profit parity. Original plan follows.
+
 
 `backend/migration/` — `Manifest`, `Reader` (NDJSON/CSV streaming), `Mapper` per table, `Importer` (chunked transactions, resumable by `migration_runs.offset`), `Reconciler`, `Quarantine`, `Report`; CLI: `php bin/migrate.php plan|dry-run|import|delta|reconcile|rollback --run=<id>`. `rollback` deletes rows tagged with the run id (every imported row carries `migration_run_id` in a side table), never touching rows created after cutover by users.
 

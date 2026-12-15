@@ -428,3 +428,11 @@ Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or star
 - `APP_KEY` replaced with a generated 32-byte key (old one was 7 characters; it was only used by the new card vault). Previous env saved as `shared/leentrack.env.bak-pre0020`.
 - Cron: `expire-plans` now every 10 min; `plan-reminders` and `auto-renew` added (twice an hour). First manual runs: all `ok`, 0 work (no paid businesses on staging).
 - Not verified live: real Paystack charges/reminder e-mails (staging has no Paystack key; MAIL_DRIVER=file).
+
+## Session 39 — data-migration tooling, first slice (2026-12-15)
+- New `backend/app/Migration/*`, `bin/data-migrate.php`, migration 0021 (`migration_runs`, `migration_imported`, `migration_rejects`), `tests/Support/FixtureExport.php` (synthetic export with deliberate defects), `docs/runbooks/cutover.md`.
+- Tests actually run: `DataMigrationTest` 12 tests / 66 assertions OK; `InstallSqlBundleTest|AccountTest|MigratorTest|KernelTest` 22 tests OK. Full suite NOT re-run this session.
+- **Fixture-only.** No real export exists, so no claim of migrated data or account continuity. Reconciliation verdict can only be PASS when nothing is rejected-unwaived, nothing is missing and every table is covered; fixture runs say so in the report.
+- Known simplifications: discount on imported sales is attributed entirely to `manual_discount` (source has one discount column); sale-items `position` is 0; avatars not migrated.
+- Deployed to Leenco staging: **not** (0021 is local only; deploy needs the server unlocked again).
+- Owner action pending: make `Leentrack-Apo` private on GitHub (proxy cannot change repo settings).
