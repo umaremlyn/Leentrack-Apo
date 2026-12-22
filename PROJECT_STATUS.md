@@ -436,3 +436,8 @@ Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or star
 - Known simplifications: discount on imported sales is attributed entirely to `manual_discount` (source has one discount column); sale-items `position` is 0; avatars not migrated.
 - Deployed to Leenco staging: **not** (0021 is local only; deploy needs the server unlocked again).
 - Owner action pending: make `Leentrack-Apo` private on GitHub (proxy cannot change repo settings).
+
+## Session 40 — migration tooling, second slice (2026-12-22)
+- Added importers + reconciliation for: loyalty settings/ledger, branding (logo re-validated as an image data-URL), sale edit history, purchase orders+items, transfers+items (history only, no stock replay), billing history → `payments` (cycle unknown → `monthly`, reported). Fixture extended with deliberate defects.
+- Tests run: `DataMigrationTest` 13 tests / 82 assertions OK (fixture data only); full PHP suite 415 tests / 58,285 assertions OK.
+- Still not built: work orders/measurements, supplier payments, audit logs, delta/deletion detection, profit parity. Still no real export → no migration claim.

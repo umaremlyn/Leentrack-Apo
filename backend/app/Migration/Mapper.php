@@ -40,6 +40,15 @@ final class Mapper
             'sale_items' => $this->saleItem($r),
             'debt_repayments' => $this->repayment($r),
             'expenses' => $this->expense($r),
+            'loyalty_settings' => $this->loyaltySettings($r),
+            'business_branding' => $this->branding($r),
+            'loyalty_ledger' => $this->ledger($r),
+            'sale_edits' => $this->saleEdit($r),
+            'purchase_orders' => $this->purchaseOrder($r),
+            'purchase_order_items' => $this->purchaseItem($r),
+            'location_transfers' => $this->transfer($r),
+            'transfer_items' => $this->transferItem($r),
+            'billing_history' => $this->payment($r),
             default => throw new Reject('unsupported_table'),
         };
     }
@@ -418,6 +427,226 @@ final class Mapper
             'payment_status' => self::str($r['payment_status'] ?? null, 20) ?? 'paid', 'payment_reference' => self::str($r['payment_reference'] ?? null, 100),
             'receipt_image_url' => self::str($r['receipt_image_url'] ?? null, 500), 'expense_date' => $date, 'deleted_at' => null, 'deleted_by' => null,
             'created_at' => $created, 'updated_at' => self::ts($r['updated_at'] ?? null) ?? $created]]];
+    }
+
+    // ---------------------------------------------------------------- second slice: loyalty, branding, history, purchasing, transfers, billing
+
+    private function loyaltySettings(array $r): array
+    {
+        $biz = $this->business_id($r);
+        $spend = self::dec($r['spend_per_point'] ?? '10000');
+        $value = self::dec($r['point_value'] ?? '100');
+        if ((float) $spend < 1 || (float) $value < 0 || (float) $value > (float) $spend) {
+            throw new Reject('loyalty_rates_out_of_range');
+        }
+        return [['loyalty_settings', ['business_id' => $biz, 'enabled' => ($r['enabled'] ?? true) === false ? 0 : 1, 'spend_per_point' => $spend, 'point_value' => $value,
+            'updated_by' => $this->userOrNull($r['updated_by'] ?? null), 'updated_at' => self::ts($r['updated_at'] ?? null) ?? self::now()]]];
+    }
+
+    private function branding(array $r): array
+    {
+        $biz = $this->business_id($r);
+        $logo = (string) ($r['logo_data'] ?? '');
+        if ($logo !== '' && !preg_match('#^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$#', $logo)) {
+            $this->c->warn('business_branding', $biz, 'logo_dropped', 'not a valid image data-URL');   // re-validated on the way in (06 §2)
+            $logo = '';
+        }
+        return [['business_branding', ['business_id' => $biz, 'logo_data' => $logo === '' ? null : $logo, 'phone' => self::str($r['phone'] ?? null, 40),
+            'email' => self::str($r['email'] ?? null, 120), 'address' => self::str($r['address'] ?? null, 200), 'payment_details' => self::str($r['payment_details'] ?? null, 300),
+            'footer_note' => self::str($r['footer_note'] ?? null, 160), 'updated_by' => $this->userOrNull($r['updated_by'] ?? null),
+            'created_at' => self::ts($r['created_at'] ?? null) ?? self::now(), 'updated_at' => self::ts($r['updated_at'] ?? null) ?? self::now()]]];
+    }
+
+    private function ledger(array $r): array
+    {
+        $seq = $r['seq'] ?? null;
+        if (!is_int($seq) && !(is_string($seq) && ctype_digit($seq))) {
+            throw new Reject('missing_seq');   // the source sequence is preserved as the id so re-imports stay idempotent and order is kept
+        }
+        $biz = $this->business_id($r);
+        $cust = (string) ($r['customer_id'] ?? '');
+        if (($this->c->owned['customers'][$cust] ?? null) !== $biz) {
+            throw new Reject('customer_not_imported');
+        }
+        $kind = strtolower((string) ($r['kind'] ?? ''));
+        if (!in_array($kind, ['earn', 'redeem'], true)) {
+            throw new Reject('unknown_kind');
+        }
+        return [['loyalty_ledger', ['id' => (int) $seq, 'business_id' => $biz, 'customer_id' => $cust,
+            'sale_id' => $this->optionalRef('sales', $r['sale_id'] ?? null, $biz, 'loyalty_ledger', (string) $seq), 'kind' => $kind, 'money' => self::dec($r['money'] ?? '0'),
+            'points' => (int) ($r['points'] ?? 0), 'progress_after' => self::dec($r['progress_after'] ?? '0'), 'balance_after' => (int) ($r['balance_after'] ?? 0),
+            'spend_per_point' => ($r['spend_per_point'] ?? null) === null ? null : self::dec($r['spend_per_point']),
+            'point_value' => ($r['point_value'] ?? null) === null ? null : self::dec($r['point_value']), 'note' => self::str($r['note'] ?? null, 200),
+            'created_by' => $this->userOrNull($r['created_by'] ?? null), 'created_at' => self::ts($r['created_at'] ?? null) ?? self::now()]]];
+    }
+
+    private function saleEdit(array $r): array
+    {
+        $id = $this->id($r, 'id');
+        $sale = (string) ($r['sale_id'] ?? '');
+        $biz = $this->c->owned['sales'][$sale] ?? throw new Reject('sale_not_imported');
+        $json = static function (mixed $v): string {
+            $v = is_string($v) ? json_decode($v, true) : $v;
+            if (!is_array($v)) {
+                throw new Reject('items_not_json');
+            }
+            return json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        };
+        return [['sale_edits', ['id' => $id, 'business_id' => $biz, 'sale_id' => $sale, 'edited_by' => $this->userOrNull($r['edited_by'] ?? null),
+            'edited_at' => self::ts($r['edited_at'] ?? null) ?? self::now(), 'reason' => self::str($r['reason'] ?? null, 200), 'old_total' => self::dec($r['old_total'] ?? '0'),
+            'new_total' => self::dec($r['new_total'] ?? '0'), 'paid_so_far' => self::dec($r['paid_so_far'] ?? '0'), 'balance_due' => self::dec($r['balance_due'] ?? '0'),
+            'refund_due' => self::dec($r['refund_due'] ?? '0'), 'extra_paid' => self::dec($r['extra_paid'] ?? '0'), 'extra_method' => self::str($r['extra_method'] ?? null, 20),
+            'before_discount' => ($r['before_discount'] ?? null) === null ? null : self::dec($r['before_discount']),
+            'after_discount' => ($r['after_discount'] ?? null) === null ? null : self::dec($r['after_discount']),
+            'before_items' => $json($r['before_items'] ?? null), 'after_items' => $json($r['after_items'] ?? null)]]];
+    }
+
+    private function purchaseOrder(array $r): array
+    {
+        $id = $this->id($r, 'id');
+        $biz = $this->business_id($r);
+        $number = self::str($r['order_number'] ?? null, 30) ?? throw new Reject('missing_order_number');
+        $raw = strtolower(trim((string) ($r['status'] ?? 'draft')));
+        $status = match ($raw) {
+            'draft' => 'draft', 'ordered', 'sent' => 'ordered', 'received' => 'received', 'cancelled', 'canceled' => 'cancelled',
+            default => throw new Reject('unknown_po_status: ' . self::str($raw, 30)),
+        };
+        if ($raw === 'sent') {
+            $this->c->warn('purchase_orders', $id, 'status_sent_mapped_to_ordered');
+        }
+        $loc = $this->c->defaultLocation[$biz] ?? throw new Reject('no_default_location_for_business');
+        $this->c->owned['purchase_orders'][$id] = $biz;
+        $created = self::ts($r['created_at'] ?? null) ?? self::now();
+        return [['purchase_orders', ['id' => $id, 'business_id' => $biz, 'supplier_id' => $this->optionalRef('suppliers', $r['supplier_id'] ?? null, $biz, 'purchase_orders', $id),
+            'outlet_id' => $loc, 'order_number' => $number, 'status' => $status, 'total_cost' => self::dec($r['total_cost'] ?? '0'), 'notes' => self::str($r['notes'] ?? null, 1000),
+            'ordered_at' => self::ts($r['ordered_at'] ?? null), 'received_at' => self::ts($r['received_at'] ?? null), 'created_by' => $this->userOrNull($r['created_by'] ?? null),
+            'created_at' => $created, 'updated_at' => self::ts($r['updated_at'] ?? null) ?? $created]]];
+    }
+
+    private function purchaseItem(array $r): array
+    {
+        $id = $this->id($r, 'id');
+        $po = (string) ($r['purchase_order_id'] ?? '');
+        $biz = $this->c->owned['purchase_orders'][$po] ?? throw new Reject('purchase_order_not_imported');
+        $pid = $this->optionalRefProduct($r['product_id'] ?? null, $biz, 'purchase_order_items', $id);
+        $name = self::str($r['product_name'] ?? null, 200) ?? ($pid !== null ? $this->c->products[$pid]['name'] : null) ?? throw new Reject('missing_product_name');
+        $ordered = (int) ($r['quantity_ordered'] ?? 0);
+        $received = (int) ($r['quantity_received'] ?? 0);
+        if ($ordered <= 0 || $received < 0 || $received > $ordered) {
+            throw new Reject('bad_quantities');
+        }
+        $unit = self::dec($r['unit_cost'] ?? '0');
+        $line = ($r['total_cost'] ?? null) !== null ? self::dec($r['total_cost']) : null;
+        if ($line === null) {
+            [$i, $f] = explode('.', $unit);
+            $c = ((int) $i * 100 + (int) $f) * $ordered;
+            $line = intdiv($c, 100) . '.' . str_pad((string) ($c % 100), 2, '0', STR_PAD_LEFT);
+            $this->c->warn('purchase_order_items', $id, 'line_total_computed');
+        }
+        return [['purchase_order_items', ['id' => $id, 'purchase_order_id' => $po, 'business_id' => $biz, 'product_id' => $pid, 'product_name' => $name,
+            'quantity_ordered' => $ordered, 'quantity_received' => $received, 'unit_cost' => $unit, 'line_total' => $line, 'position' => 0]]];
+    }
+
+    private function transfer(array $r): array
+    {
+        $id = $this->id($r, 'id');
+        $biz = $this->business_id($r);
+        $from = $this->optionalRef('locations', $r['from_location_id'] ?? null, $biz, 'location_transfers', $id) ?? throw new Reject('from_location_not_imported');
+        $to = $this->optionalRef('locations', $r['to_location_id'] ?? null, $biz, 'location_transfers', $id) ?? throw new Reject('to_location_not_imported');
+        if ($from === $to) {
+            throw new Reject('same_from_and_to');
+        }
+        $status = match (strtolower(trim((string) ($r['status'] ?? 'pending')))) {
+            'pending' => 'pending', 'in_transit', 'shipped' => 'in_transit', 'completed', 'received' => 'completed', 'cancelled', 'canceled' => 'cancelled',
+            default => throw new Reject('unknown_transfer_status: ' . self::str($r['status'] ?? null, 30)),
+        };
+        $number = self::str($r['transfer_number'] ?? null, 30);
+        if ($number === null) {
+            $number = 'IMP-' . strtoupper(substr(str_replace('-', '', $id), -8));
+            $this->c->warn('location_transfers', $id, 'transfer_number_generated');
+        }
+        $this->c->owned['location_transfers'][$id] = $biz;
+        // History only: stock is NOT replayed (the product stock figure already contains its effect).
+        $created = self::ts($r['created_at'] ?? null) ?? self::now();
+        return [['transfers', ['id' => $id, 'business_id' => $biz, 'transfer_number' => $number, 'from_location_id' => $from, 'to_location_id' => $to, 'status' => $status,
+            'notes' => self::str($r['notes'] ?? null, 1000), 'created_by' => $this->userOrNull($r['created_by'] ?? $r['user_id'] ?? null),
+            'shipped_at' => self::ts($r['shipped_at'] ?? null), 'received_at' => self::ts($r['received_at'] ?? null), 'cancelled_at' => null,
+            'dispatch_operation_id' => null, 'dispatch_hash' => null, 'receive_operation_id' => null, 'receive_hash' => null,
+            'created_at' => $created, 'updated_at' => self::ts($r['updated_at'] ?? null) ?? $created]]];
+    }
+
+    private function transferItem(array $r): array
+    {
+        $id = $this->id($r, 'id');
+        $tr = (string) ($r['transfer_id'] ?? '');
+        $biz = $this->c->owned['location_transfers'][$tr] ?? throw new Reject('transfer_not_imported');
+        $pid = (string) ($r['product_id'] ?? '');
+        $p = $this->c->products[$pid] ?? throw new Reject('product_not_imported');
+        if ($p['business'] !== $biz) {
+            throw new Reject('product_belongs_to_another_business');
+        }
+        $req = (int) ($r['quantity_requested'] ?? $r['quantity'] ?? 0);
+        $ship = ($r['quantity_shipped'] ?? null) === null ? null : (int) $r['quantity_shipped'];
+        $rec = ($r['quantity_received'] ?? null) === null ? null : (int) $r['quantity_received'];
+        if ($req <= 0 || ($ship !== null && ($ship < 0 || $ship > $req)) || ($rec !== null && ($rec < 0 || $rec > ($ship ?? $req)))) {
+            throw new Reject('bad_quantities');
+        }
+        return [['transfer_items', ['id' => $id, 'transfer_id' => $tr, 'business_id' => $biz, 'product_id' => $pid, 'product_name' => $p['name'],
+            'quantity_requested' => $req, 'quantity_shipped' => $ship, 'quantity_received' => $rec, 'position' => 0]]];
+    }
+
+    private function payment(array $r): array
+    {
+        $id = $this->id($r, 'id');
+        $biz = $this->business_id($r);
+        $provider = strtolower((string) ($r['provider'] ?? 'paystack'));
+        if ($provider !== 'paystack') {
+            throw new Reject('provider_not_supported: ' . self::str($provider, 20));
+        }
+        $ref = self::str($r['paystack_reference'] ?? $r['payment_ref'] ?? null, 64) ?? throw new Reject('missing_payment_reference');
+        $plan = match (strtolower(trim((string) ($r['plan'] ?? '')))) {
+            'starter', 'growth' => 'growth', 'plus' => 'plus', 'pro', 'gold', 'business' => 'business',
+            default => throw new Reject('plan_not_billable: ' . self::str($r['plan'] ?? null, 20)),
+        };
+        $status = match (strtolower(trim((string) ($r['status'] ?? 'pending')))) {
+            'successful', 'success' => 'success', 'failed' => 'failed', 'refunded' => 'refunded', 'pending' => 'pending', 'abandoned' => 'abandoned',
+            default => throw new Reject('unknown_payment_status'),
+        };
+        $cur = strtoupper((string) ($r['currency'] ?? ''));
+        if (!preg_match('/^[A-Z]{3}$/', $cur)) {
+            throw new Reject('bad_currency');
+        }
+        $amt = self::dec($r['amount'] ?? '0');
+        if ((float) $amt < 0) {
+            throw new Reject('negative_amount');
+        }
+        [$i, $f] = explode('.', $amt);
+        // The old table did not record the billing cycle; it is NOT guessed from the amount. Monthly is stored as a placeholder and reported.
+        $this->c->warn('billing_history', $id, 'cycle_unknown_defaulted_to_monthly');
+        $paid = self::ts($r['paid_at'] ?? null);
+        $created = self::ts($r['created_at'] ?? null) ?? $paid ?? self::now();
+        return [['payments', ['id' => $id, 'business_id' => $biz, 'user_id' => null, 'provider' => 'paystack', 'reference' => $ref, 'plan' => $plan, 'cycle' => 'monthly',
+            'currency' => $cur, 'amount_minor' => (int) $i * 100 + (int) $f, 'auto_renew' => 0, 'status' => $status, 'provider_transaction_id' => null, 'failure_reason' => null,
+            'period_start' => null, 'period_end' => null, 'paid_at' => $paid, 'settled_via' => null, 'created_at' => $created, 'updated_at' => $created]]];
+    }
+
+    private function userOrNull(mixed $v): ?string
+    {
+        $v = strtolower((string) ($v ?? ''));
+        return isset($this->c->users[$v]) ? $v : null;
+    }
+
+    private function optionalRefProduct(mixed $ref, string $biz, string $srcTable, string $srcId): ?string
+    {
+        $ref = strtolower((string) ($ref ?? ''));
+        if ($ref === '') {
+            return null;
+        }
+        if (($this->c->products[$ref]['business'] ?? null) === $biz) {
+            return $ref;
+        }
+        $this->c->warn($srcTable, $srcId, 'reference_cleared', "product $ref is not an imported product of this business");
+        return null;
     }
 
     // ---------------------------------------------------------------- helpers

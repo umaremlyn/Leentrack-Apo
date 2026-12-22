@@ -14,6 +14,8 @@ final class Manifest
     public const SUPPORTED = [
         'auth_users', 'profiles', 'businesses', 'staff', 'locations', 'categories', 'customer_groups', 'customers',
         'suppliers', 'expense_categories', 'products', 'sales', 'sale_items', 'debt_repayments', 'expenses',
+        'loyalty_settings', 'business_branding', 'loyalty_ledger', 'sale_edits', 'purchase_orders', 'purchase_order_items',
+        'location_transfers', 'transfer_items', 'billing_history',
     ];
 
     /** @param array<string,array{file:string,rows:int,sha256:string}> $tables */

@@ -17,10 +17,12 @@ final class Importer
         'users' => ['id'], 'user_profiles' => ['user_id'], 'businesses' => ['id'], 'business_members' => ['id'], 'locations' => ['id'],
         'categories' => ['id'], 'customer_groups' => ['id'], 'customers' => ['id'], 'suppliers' => ['id'], 'expense_categories' => ['id'],
         'products' => ['id'], 'stock_levels' => ['product_id', 'location_id'], 'sales' => ['id'], 'sale_items' => ['id'],
-        'debt_repayments' => ['id'], 'expenses' => ['id'],
+        'debt_repayments' => ['id'], 'expenses' => ['id'], 'loyalty_settings' => ['business_id'], 'business_branding' => ['business_id'],
+        'loyalty_ledger' => ['id'], 'sale_edits' => ['id'], 'purchase_orders' => ['id'], 'purchase_order_items' => ['id'], 'transfers' => ['id'],
+        'transfer_items' => ['id'], 'payments' => ['id'],
     ];
     /** import order of target tables is the manifest order; rollback deletes in the reverse of this list */
-    private const ROLLBACK_ORDER = ['expenses', 'debt_repayments', 'sale_items', 'sales', 'stock_levels', 'products', 'expense_categories', 'suppliers', 'customers',
+    private const ROLLBACK_ORDER = ['payments', 'transfer_items', 'transfers', 'purchase_order_items', 'purchase_orders', 'sale_edits', 'loyalty_ledger', 'business_branding', 'loyalty_settings', 'expenses', 'debt_repayments', 'sale_items', 'sales', 'stock_levels', 'products', 'expense_categories', 'suppliers', 'customers',
         'customer_groups', 'categories', 'locations', 'business_members', 'businesses', 'user_profiles', 'users'];
 
     /** @var array<string,\PDOStatement> */

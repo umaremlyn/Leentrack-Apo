@@ -37,7 +37,9 @@ final class Reconciler
         $targetOf = ['auth_users' => 'users', 'profiles' => 'user_profiles', 'businesses' => 'businesses', 'staff' => 'business_members', 'locations' => 'locations',
             'categories' => 'categories', 'customer_groups' => 'customer_groups', 'customers' => 'customers', 'suppliers' => 'suppliers',
             'expense_categories' => 'expense_categories', 'products' => 'products', 'sales' => 'sales', 'sale_items' => 'sale_items',
-            'debt_repayments' => 'debt_repayments', 'expenses' => 'expenses'];
+            'debt_repayments' => 'debt_repayments', 'expenses' => 'expenses', 'loyalty_settings' => 'loyalty_settings', 'business_branding' => 'business_branding',
+            'loyalty_ledger' => 'loyalty_ledger', 'sale_edits' => 'sale_edits', 'purchase_orders' => 'purchase_orders', 'purchase_order_items' => 'purchase_order_items',
+            'location_transfers' => 'transfers', 'transfer_items' => 'transfer_items', 'billing_history' => 'payments'];
         $srcRows = [];
         $tables = [];
         foreach (Manifest::SUPPORTED as $t) {
@@ -73,6 +75,11 @@ final class Reconciler
         $this->moneyCheck($fin, $m, 'expenses', 'expenses', $imported, ['amount']);
         $this->moneyCheck($fin, $m, 'customers', 'customers', $imported, ['total_spent']);
         $this->moneyCheck($fin, $m, 'products', 'products', $imported, ['selling_price', 'cost_price']);
+        $this->moneyCheck($fin, $m, 'sale_edits', 'sale_edits', $imported, ['old_total', 'new_total', 'paid_so_far', 'balance_due']);
+        $this->moneyCheck($fin, $m, 'purchase_orders', 'purchase_orders', $imported, ['total_cost']);
+        $this->moneyCheck($fin, $m, 'purchase_order_items', 'purchase_order_items', $imported, ['unit_cost']);
+        $this->moneyCheck($fin, $m, 'loyalty_ledger', 'loyalty_ledger', $imported, ['money'], 'seq');
+        $this->moneyCheck($fin, $m, 'billing_history', 'payments', $imported, ['amount'], 'id', 'amount_minor', false);
         $checks['financial_totals'] = ['ok' => !in_array(false, array_column($fin, 'ok'), true), 'sums_in_minor_units' => $fin];
 
         // 3. stock: products.stock_quantity must equal Σ stock_levels for every imported product; services hold none
@@ -138,7 +145,7 @@ final class Reconciler
             'meaning' => $m->fixture
                 ? 'FIXTURE DATA: this proves the tooling behaves, NOT that any real data or account has been migrated.'
                 : ($verdict === 'PASS' ? 'Every check passed for the rows in this export. The owner must still review the warnings and sign.' : 'Not safe to cut over.'),
-            'checks' => $checks, 'not_covered' => ['purchase orders', 'transfers', 'billing history', 'loyalty ledger/settings', 'branding', 'staff invitations tokens', 'audit logs', 'sale edit history', 'avatars']];
+            'checks' => $checks, 'not_covered' => ['work orders / measurements (tailoring)', 'supplier payments', 'stock alert settings', 'staff invitation tokens', 'audit logs', 'avatars', 'expense receipt files']];
     }
 
     /** @return array<string,array<string,true>> */
@@ -197,7 +204,7 @@ final class Reconciler
     /**
      * @param array<string,mixed> $out @param array<string,array<string,true>> $imported @param list<string> $cols
      */
-    private function moneyCheck(array &$out, Manifest $m, string $src, string $dst, array $imported, array $cols): void
+    private function moneyCheck(array &$out, Manifest $m, string $src, string $dst, array $imported, array $cols, string $idCol = 'id', ?string $dstCol = null, bool $scale = true): void
     {
         if (!$m->has($src)) {
             return;
@@ -206,7 +213,7 @@ final class Reconciler
         $alias = ['selling_price' => ['selling_price', 'price'], 'cost_price' => ['cost_price', 'cost']];
         $srcSum = array_fill_keys($cols, 0);
         foreach (Reader::rows($m->path($src)) as $r) {
-            $id = strtolower((string) ($r['id'] ?? ''));
+            $id = strtolower((string) ($r[$idCol] ?? ''));
             if (!isset($imported[$dst][$id])) {
                 continue;   // rejected/skipped rows are accounted for by the row-count check and the rejects list
             }
@@ -224,8 +231,9 @@ final class Reconciler
         $ids = array_keys($imported[$dst] ?? []);
         foreach ($cols as $c) {
             $dstSum = 0;
-            foreach (array_chunk($ids, 500) as $chunk) {
-                $q = $this->pdo->prepare("SELECT COALESCE(SUM(ROUND(`$c` * 100)),0) FROM `$dst` WHERE id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')');
+            $dc = $dstCol ?? $c;
+                   foreach (array_chunk($ids, 500) as $chunk) {
+                $q = $this->pdo->prepare("SELECT COALESCE(SUM(" . ($scale ? "ROUND(`$dc` * 100)" : "`$dc`") . "),0) FROM `$dst` WHERE id IN (" . implode(',', array_fill(0, count($chunk), '?')) . ')');
                 $q->execute($chunk);
                 $dstSum += (int) $q->fetchColumn();
             }

@@ -130,6 +130,30 @@ final class DataMigrationTest extends DbTestCase
         $this->assertSame('business', $this->pdo->query("SELECT plan FROM businesses WHERE id='{$this->ids['bA']}'")->fetchColumn(), 'pro maps to business');
     }
 
+    public function testSecondSliceHistoryPurchasingTransfersAndBilling(): void
+    {
+        $sum = $this->import();
+        $t = $sum['tables'];
+        $this->assertSame(1, $t['loyalty_ledger']['imported']);
+        $this->assertSame(2, $t['loyalty_ledger']['rejected']);
+        $this->assertSame(1, $this->n('SELECT COUNT(*) FROM loyalty_ledger WHERE id = 1'), 'source seq kept as id');
+        $this->assertSame(1, $t['sale_edits']['imported']);
+        $this->assertJson((string) $this->pdo->query('SELECT after_items FROM sale_edits LIMIT 1')->fetchColumn());
+        $this->assertSame('ordered', $this->pdo->query("SELECT status FROM purchase_orders WHERE order_number='PO-1'")->fetchColumn());
+        $this->assertSame($this->ids['locA1'], $this->pdo->query("SELECT outlet_id FROM purchase_orders WHERE order_number='PO-1'")->fetchColumn());
+        $this->assertSame(1, $this->n('SELECT COUNT(*) FROM purchase_order_items'));
+        $this->assertSame(['completed', 2], [$this->pdo->query("SELECT status FROM transfers WHERE transfer_number='TR-1'")->fetchColumn(),
+            (int) $this->pdo->query('SELECT quantity_requested FROM transfer_items')->fetchColumn()]);
+        $this->assertSame(0, $this->n("SELECT COUNT(*) FROM stock_movements WHERE reason <> 'opening'"), 'transfers are history only: no stock replay');
+        $this->assertSame(['business', 900000, 'success', 'NGN'], array_values($this->pdo->query("SELECT plan, amount_minor, status, currency FROM payments WHERE reference='FIXTURE-REF-1'")->fetch()));
+        $this->assertSame(1, $this->n('SELECT COUNT(*) FROM payments'), 'free-plan and non-Paystack rows are quarantined');
+        $this->assertArrayHasKey('billing_history:cycle_unknown_defaulted_to_monthly', $sum['warnings']);
+        // an unsafe logo is dropped (and reported); a valid image data-URL is kept
+        $this->assertNull($this->pdo->query("SELECT logo_data FROM business_branding WHERE business_id='{$this->ids['bA']}'")->fetchColumn());
+        $this->assertNotNull($this->pdo->query("SELECT logo_data FROM business_branding WHERE business_id='{$this->ids['bB']}'")->fetchColumn());
+        $this->assertSame('50.00', $this->pdo->query("SELECT point_value FROM loyalty_settings WHERE business_id='{$this->ids['bA']}'")->fetchColumn());
+    }
+
     public function testImportIsIdempotent(): void
     {
         $this->import();
@@ -176,16 +200,16 @@ final class DataMigrationTest extends DbTestCase
     public function testATableThisToolDoesNotImportBlocksAPass(): void
     {
         $m = json_decode((string) file_get_contents($this->dir . '/manifest.json'), true);
-        file_put_contents($this->dir . '/billing_history.ndjson', "{\"id\":\"x\"}\n");
-        $m['tables']['billing_history'] = ['file' => 'billing_history.ndjson', 'rows' => 1, 'sha256' => hash_file('sha256', $this->dir . '/billing_history.ndjson')];
+        file_put_contents($this->dir . '/work_orders.ndjson', "{\"id\":\"x\"}\n");
+        $m['tables']['work_orders'] = ['file' => 'work_orders.ndjson', 'rows' => 1, 'sha256' => hash_file('sha256', $this->dir . '/work_orders.ndjson')];
         file_put_contents($this->dir . '/manifest.json', json_encode($m));
         $sum = $this->import();
-        $this->assertSame(['billing_history'], $sum['not_imported_tables']);
+        $this->assertSame(['work_orders'], $sum['not_imported_tables']);
         $this->pdo->prepare('UPDATE migration_rejects SET waived = 1 WHERE run_id = ?')->execute([$sum['run_id']]);
         $rec = (new Reconciler($this->pdo))->reconcile(Manifest::load($this->dir), $sum['run_id']);
         $this->assertSame('FAIL', $rec['verdict']);
-        $this->assertStringContainsString('billing_history', implode(' ', $rec['blockers']));
-        @unlink($this->dir . '/billing_history.ndjson');
+        $this->assertStringContainsString('work_orders', implode(' ', $rec['blockers']));
+        @unlink($this->dir . '/work_orders.ndjson');
     }
 
     public function testRollbackRemovesOnlyWhatTheRunWrote(): void

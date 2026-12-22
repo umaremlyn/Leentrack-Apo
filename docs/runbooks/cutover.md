@@ -4,9 +4,9 @@
 
 ## What the owner must supply (read-only, produced by the owner)
 One folder with a `manifest.json` and one `<table>.ndjson` per table (one JSON object per line):
-`auth_users, profiles, businesses, staff, locations, categories, customer_groups, customers, suppliers, expense_categories, products, sales, sale_items, debt_repayments, expenses`.
+`auth_users, profiles, businesses, staff, locations, categories, customer_groups, customers, suppliers, expense_categories, products, sales, sale_items, debt_repayments, expenses, loyalty_settings, business_branding, loyalty_ledger (needs its `seq`), sale_edits, purchase_orders, purchase_order_items, location_transfers, transfer_items, billing_history`.
 `manifest.json`: `{"exported_at":"…","tables":{"sales":{"file":"sales.ndjson","rows":123,"sha256":"…"}, …}}` (row counts and SHA-256 come from the export itself; the tool refuses to run if a file does not match).
-Tables *not yet imported by this tool* (listed by `plan`, and they block a PASS): purchase orders, transfers, billing history, loyalty ledger/settings, branding, sale edit history, audit logs, avatars.
+Tables *not imported by this tool* (listed by `plan`, and they block a PASS if present in the export): work orders/measurements, supplier payments, stock alert settings, audit logs, user sessions, avatars.
 
 ## Steps (rehearse on a staging MySQL first — never directly on production)
 ```bash
@@ -25,4 +25,4 @@ php bin/data-migrate.php reconcile /path/to/export --run=<run id printed by impo
 `php bin/data-migrate.php rollback --run=<id> --confirm-db=<name>` deletes exactly the rows that run wrote (tracked in `migration_imported`). A row that something created *after* the import depends on is **kept and listed**, never force-deleted. Accounts/sales made by users after cutover are never touched.
 
 ## Not built / not promised
-Delta (second-pass) import with deletion detection; purchase/transfer/billing/loyalty/branding/audit import; avatar files; verification that real GoTrue password hashes verify in PHP (only a locally generated `$2y$` hash is tested). Profit parity against the original `computeProfit` (06 §5.5) is not part of this tool yet.
+Delta (second-pass) import with deletion detection; tailoring/work orders, supplier payments, audit logs, avatar files; billing cycle (the old table has none — stored as `monthly` and reported as `cycle_unknown_defaulted_to_monthly`); invoice URLs; verification that real GoTrue password hashes verify in PHP (only a locally generated `$2y$` hash is tested). Profit parity against the original `computeProfit` (06 §5.5) is not part of this tool yet.

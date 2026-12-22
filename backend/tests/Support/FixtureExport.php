@@ -106,6 +106,42 @@ final class FixtureExport
             ],
         ];
 
+        $data += [
+            'loyalty_settings' => [['business_id' => $bA, 'enabled' => true, 'spend_per_point' => '5000', 'point_value' => '50', 'updated_by' => $uA]],
+            'business_branding' => [['business_id' => $bA, 'logo_data' => 'javascript:alert(1)', 'phone' => '+0000000009', 'footer_note' => 'Thanks (fixture)'],
+                ['business_id' => $bB, 'logo_data' => 'data:image/png;base64,iVBORw0KGgo=', 'email' => 'b@fixture.invalid']],
+            'loyalty_ledger' => [
+                ['seq' => 1, 'business_id' => $bA, 'customer_id' => $cust1, 'sale_id' => $s1, 'kind' => 'earn', 'money' => '537.50', 'points' => 3, 'progress_after' => '37.50', 'balance_after' => 3],
+                ['seq' => 2, 'business_id' => $bA, 'customer_id' => $id(397), 'kind' => 'earn', 'points' => 1, 'balance_after' => 1],   // customer not imported
+                ['business_id' => $bA, 'customer_id' => $cust1, 'kind' => 'earn', 'points' => 1],                                      // no seq
+            ],
+            'sale_edits' => [
+                ['id' => $id(1000), 'sale_id' => $s1, 'edited_by' => $uA, 'reason' => 'price fix', 'old_total' => '500', 'new_total' => '537.50', 'paid_so_far' => '537.50', 'balance_due' => '0', 'before_items' => [['p' => 'x']], 'after_items' => '[{"p":"y"}]'],
+                ['id' => $id(1001), 'sale_id' => $id(998), 'old_total' => '1', 'new_total' => '1', 'paid_so_far' => '0', 'balance_due' => '0', 'before_items' => [], 'after_items' => []],
+            ],
+            'purchase_orders' => [
+                ['id' => $id(1100), 'business_id' => $bA, 'supplier_id' => $id(450), 'order_number' => 'PO-1', 'status' => 'sent', 'total_cost' => '2000.00', 'ordered_at' => $t],
+                ['id' => $id(1101), 'business_id' => $bA, 'status' => 'draft', 'total_cost' => '1'],   // no order number
+            ],
+            'purchase_order_items' => [
+                ['id' => $id(1110), 'purchase_order_id' => $id(1100), 'product_id' => $p1, 'product_name' => 'Fixture Soda', 'quantity_ordered' => 20, 'quantity_received' => 0, 'unit_cost' => '100', 'total_cost' => '2000'],
+                ['id' => $id(1111), 'purchase_order_id' => $id(1100), 'product_id' => $p1, 'quantity_ordered' => 1, 'quantity_received' => 5, 'unit_cost' => '1'],
+            ],
+            'location_transfers' => [
+                ['id' => $id(1200), 'business_id' => $bA, 'from_location_id' => $locA1, 'to_location_id' => $locA2, 'status' => 'completed', 'transfer_number' => 'TR-1', 'created_at' => $t],
+                ['id' => $id(1201), 'business_id' => $bA, 'from_location_id' => $locA1, 'to_location_id' => $locA1, 'status' => 'pending'],
+            ],
+            'transfer_items' => [
+                ['id' => $id(1210), 'transfer_id' => $id(1200), 'product_id' => $p1, 'quantity' => 2],
+                ['id' => $id(1211), 'transfer_id' => $id(1200), 'product_id' => $p4, 'quantity_requested' => 1],
+            ],
+            'billing_history' => [
+                ['id' => $id(1300), 'business_id' => $bA, 'plan' => 'pro', 'amount' => '9000', 'currency' => 'ngn', 'status' => 'successful', 'paystack_reference' => 'FIXTURE-REF-1', 'paid_at' => $t, 'provider' => 'paystack'],
+                ['id' => $id(1301), 'business_id' => $bA, 'plan' => 'free', 'amount' => '0', 'currency' => 'NGN', 'status' => 'successful', 'payment_ref' => 'FIXTURE-REF-2'],
+                ['id' => $id(1302), 'business_id' => $bA, 'plan' => 'growth', 'amount' => '1000', 'currency' => 'NGN', 'status' => 'successful', 'payment_ref' => 'FIXTURE-REF-3', 'provider' => 'manual'],
+            ],
+        ];
+
         $tables = [];
         foreach ($data as $name => $rows) {
             $lines = array_map(static fn (array $r) => json_encode($r, JSON_UNESCAPED_SLASHES), $rows);
