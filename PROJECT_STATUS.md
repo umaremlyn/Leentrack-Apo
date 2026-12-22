@@ -441,3 +441,7 @@ Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or star
 - Added importers + reconciliation for: loyalty settings/ledger, branding (logo re-validated as an image data-URL), sale edit history, purchase orders+items, transfers+items (history only, no stock replay), billing history → `payments` (cycle unknown → `monthly`, reported). Fixture extended with deliberate defects.
 - Tests run: `DataMigrationTest` 13 tests / 82 assertions OK (fixture data only); full PHP suite 415 tests / 58,285 assertions OK.
 - Still not built: work orders/measurements, supplier payments, audit logs, delta/deletion detection, profit parity. Still no real export → no migration claim.
+
+## Session 41 — migration 0021 deployed to Leenco staging (2026-12-22)
+- Backup first: `shared/pre-0021-202612221310.sql.gz` (51 tables). Release `releases/20261222131103-4d570fa` live; migration 0021 applied (21 of 21); `doctor.php`: no problems; health 200; the three plan jobs ran ok.
+- `bin/data-migrate.php` is now on the server but has never been run there (no export exists); staging data is untouched by it.
