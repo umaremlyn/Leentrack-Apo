@@ -445,3 +445,8 @@ Continue Phase 6: purchases + suppliers, sale void/edit, staff/settings (or star
 ## Session 41 — migration 0021 deployed to Leenco staging (2026-12-22)
 - Backup first: `shared/pre-0021-202612221310.sql.gz` (51 tables). Release `releases/20261222131103-4d570fa` live; migration 0021 applied (21 of 21); `doctor.php`: no problems; health 200; the three plan jobs ran ok.
 - `bin/data-migrate.php` is now on the server but has never been run there (no export exists); staging data is untouched by it.
+
+## Session 42 — billing screen on the PHP API (web, local Track commit only)
+- Track (`app/billing`, `lib/data/billing.ts`): in API mode the page shows the grace notice (`in_grace`, `plan_stops_at`), automatic-renewal status with "turn off", and starts checkout through `POST /billing/checkout` (server-priced, redirect to the provider) and confirms on return with `POST /billing/verify`. Legacy Supabase/Paystack-popup path unchanged. Track commit NOT pushed (private production repo).
+- Browser test `tools/e2e/web/billing.mjs` (real Chromium + real PHP API + throw-away MySQL): grace banner, auto-renew ON then OFF (row deleted), refused checkout shown in place — OK, 0 Supabase/Paystack requests. `tsc --noEmit` clean.
+- NOT verified: a real payment round-trip (no Paystack key on staging; `PAYSTACK_CALLBACK_URL` must point at the web `/billing` page for the return trip to work).
